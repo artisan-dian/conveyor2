@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: the panel's Recent list is grouped by project
+
+- **Recent is grouped by project**, the one with the latest run first, instead of by whether there is a PR.
+- **Three tickets per project** instead of five in all, so a busy project no longer pushes the others out. A plan
+  waiting for approval is always shown.
+- **Checkouts of one repo in two folders count as one project**, and a ticket run from both is one row.
+
 ## Unreleased: coding standards reach the implementer; helpers are not run as tests
 
 - **The implementer loads `stages.implement.skill`.** It had no Skill tool, and the skill's name often was not in

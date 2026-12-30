@@ -318,9 +318,9 @@ test('outcomeLabel, prName and browserCommand', () => {
 const RECENT_MR = 'https://gitlab.com/a/shop/-/merge_requests/12'
 
 /* Adds finished runs to the fake disk; returns what takes them off again. */
-function addRuns(runs: [id: string, key: string, started: string, outcome: any][]) {
-  for (const [id, key, started, outcome] of runs) {
-    FILES[`${P}/${id}/run.json`] = JSON.stringify({ id, key, repo: 'C:/code/shop', state: 'finished', started_at: started, finished_at: started, outcome })
+function addRuns(runs: [id: string, key: string, started: string, outcome: any, repo?: string][]) {
+  for (const [id, key, started, outcome, repo = 'C:/code/shop'] of runs) {
+    FILES[`${P}/${id}/run.json`] = JSON.stringify({ id, key, repo, state: 'finished', started_at: started, finished_at: started, outcome })
     DIRS[P]!.push(id)
   }
   return () => {
@@ -329,7 +329,7 @@ function addRuns(runs: [id: string, key: string, started: string, outcome: any][
   }
 }
 
-test('Recent: grouped, one row per ticket however often it was retried', async ($, on) => {
+test('Recent: grouped by project, one row per ticket however often it was retried', async ($, on) => {
   const removeRuns = addRuns([
     ['run-e', 'KB-1', '2026-12-10T05:00:00Z', { status: 'pr_opened', summary: 'cart fixed', pr_url: RECENT_MR }],
     // with run-e, more runs than the list has rows
@@ -344,14 +344,39 @@ test('Recent: grouped, one row per ticket however often it was retried', async (
     await $.command.run({ command: 'conveyor', args: '' } as any)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect(await ui.find({ type: 'Text', text: /^Pull requests · 2$/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /^No pull request · 2$/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /^shop · .* ago · 6 tries$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /^shop · 2$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /^repo · 2$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /ago · 6 tries$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /crash/ })).toBeFalsy()
     expect(await ui.find({ type: 'Text', text: /^Needs help$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /vendor copy timed out/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-pr-run-g' } as any)).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-pr-run-c' } as any)).toBeFalsy()
+    await ui.unmount()
+  } finally { removeRuns() }
+})
+
+test('Recent: three tickets a project, checkouts of one repo together, a waiting plan never hidden', async ($, on) => {
+  const failed = (summary: string) => ({ status: 'needs_help', summary })
+  const removeRuns = addRuns([
+    ...[1, 2, 3, 4].map((i): [string, string, string, any] => [`run-s${i}`, `KB-${i}`, `2026-12-10T0${9 - i}:00:00Z`, failed(`shop ticket ${i}`)]),
+    // older than every shop run: a busy project does not push it out
+    ['run-t1', 'TM-1', '2026-12-09T02:00:00Z', failed('new checkout'), 'C:\\Flock\\admin\\'],
+    ['run-t2', 'TM-1', '2026-12-09T01:00:00Z', failed('old checkout'), 'C:\\Herd\\admin'],
+    ['run-w', 'KB-9', '2026-12-01T00:00:00Z', { status: 'waiting_plan_approval', summary: 'old plan waits' }],
+  ])
+  try {
+    fakeDisk(on)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.command.run({ command: 'conveyor', args: '' } as any)
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /^shop · 3$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /shop ticket 3/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /shop ticket 4/ })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: /^admin · 1$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /ago · 2 tries$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /KB-9/ })).toBeTruthy()
     await ui.unmount()
   } finally { removeRuns() }
 })
