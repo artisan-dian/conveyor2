@@ -16,12 +16,15 @@ const SHOWN_PER_PROJECT = 3
 const LOG_KEEP = 20
 const TAIL_BYTES = 24 * 1024
 
-const runsAtom = atom({ plugin: 'conveyor-panel', key: 'runs' } as const, [] as RunView[], { shape: 'runs-1' })
+const runsAtom = atom({ plugin: 'conveyor-panel', key: 'runs' } as const, [] as RunView[], { shape: 'runs-2' })
 const slotsAtom = atom({ plugin: 'conveyor-panel', key: 'slots' } as const, [] as SlotView[], { shape: 'slots-1' })
 const expandedAtom = atom({ plugin: 'conveyor-panel', key: 'expanded' } as const, {} as Expanded, { shape: 'expanded-1' })
 const checkedAtom = atom({ plugin: 'conveyor-panel', key: 'checkedAt' } as const, 0, { shape: 'checked-1' })
 const updateAtom = atom({ plugin: 'conveyor-panel', key: 'update' } as const, null as UpdateView | null, { shape: 'update-1' })
 const reviewAtom = atom({ plugin: 'conveyor-panel', key: 'review' } as const, true as boolean, { shape: 'review-1' })
+/* The project whose PRs are dropped down: null until one is picked (the latest opens), '' when closed. */
+const openProjectAtom = atom({ plugin: 'conveyor-panel', key: 'openProject' } as const, null as string | null, { shape: 'open-project-1' })
+const noPrOpenAtom = atom({ plugin: 'conveyor-panel', key: 'noPrOpen' } as const, false as boolean, { shape: 'no-pr-open-1' })
 const updateBusyAtom = atom({ plugin: 'conveyor-panel', key: 'updateBusy' } as const, '' as '' | 'check' | 'install', { shape: 'update-busy-1' })
 
 /* The installer's lock, as in mcp/autoupdate.js. */
@@ -153,6 +156,21 @@ const OUTCOME_LABEL: Record<string, string> = {
 export const outcomeLabel = (status: string): string =>
   OUTCOME_LABEL[status] || (status.charAt(0).toUpperCase() + status.slice(1)).replace(/_/g, ' ')
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/* A run's day in local time, e.g. 23 Dec; '' when unknown. */
+export const dayText = (iso: string | null): string => {
+  const d = new Date(iso || '')
+  return Number.isFinite(d.getTime()) ? `${d.getDate()} ${MONTHS[d.getMonth()]}` : ''
+}
+
+/* The ticket's title from ticket.txt ("KB-1: [BE] Fix the cart" → "Fix the cart"); null when there is none. */
+export const ticketTitle = (text: string, key: string): string | null => {
+  const line = text.split(/\r?\n/).find(l => l.trim()) || ''
+  if (!line.startsWith(`${key}:`)) return null
+  const full = line.slice(key.length + 1).trim()
+  return full.replace(/^(\[[^\]]*\]\s*)+/, '') || full || null
+}
+
 /* What a PR link is called: GitLab says MR !12, GitHub PR #12. */
 export const prName = (url: string): { kind: 'MR' | 'PR'; ref: string } => {
   const mr = /\/merge_requests\/(\d+)/.exec(url)
@@ -227,7 +245,20 @@ async function runsRoot($: any): Promise<string | null> {
   return home ? `${sep(home)}/.conveyor2/runs` : null
 }
 
-/* Reads every project's runs: the active ones in full, the latest finished ones briefly. */
+/* What a finished run left behind. It no longer changes, so each is read once, not at every poll. */
+const finishedCache = new Map<string, { journal: any; title: string | null }>()
+async function readFinished($: any, dir: string, run: any): Promise<{ journal: any; title: string | null }> {
+  const id = `${dir}|${run.finished_at}`
+  const known = finishedCache.get(id)
+  if (known) return known
+  const j = (await readJson($, `${dir}/journal.json`)) || {}
+  const title = ticketTitle(await $.fs.read(`${dir}/ticket.txt`).catch(() => ''), String(run.key || ''))
+  const kept = { journal: { stage: j.stage, workspace: j.workspace, outcome: j.outcome }, title }
+  if (run.finished_at) finishedCache.set(id, kept)
+  return kept
+}
+
+/* Reads every project's runs: the active ones in full, every ticket with a PR and the latest without one briefly. */
 async function scan($: any): Promise<RunView[]> {
   const root = await runsRoot($)
   if (!root || !(await $.fs.exists(root).catch(() => false))) return []
@@ -246,7 +277,6 @@ async function scan($: any): Promise<RunView[]> {
   const resumed = new Set(found.map(f => f.run.resume_of).filter(Boolean))
 
   const out: RunView[] = []
-  const finishedShown = new Map<string, number>()
   // A ticket's newest finished run; its older ones only add to `tries`.
   const newest = new Map<string, RunView>()
   const stopCache = new Map<string, boolean>()
@@ -258,17 +288,17 @@ async function scan($: any): Promise<RunView[]> {
     // A plan still waiting for approval keeps its own card.
     if (!active && later && run.outcome && (run.outcome.status !== 'waiting_plan_approval' || resumed.has(run.id))) {
       later.tries++
-      later.prUrl = later.prUrl || run.outcome.pr_url || null
+      if (!later.prUrl && run.outcome.pr_url) {
+        later.prUrl = run.outcome.pr_url
+        later.prAt = run.finished_at || run.started_at || null
+        later.openItems = run.outcome.open_items || null
+      }
       continue
     }
-    // A plan waiting for approval needs an answer, so the limit never hides it.
     const needsApproval = run.outcome && run.outcome.status === 'waiting_plan_approval' && !resumed.has(run.id)
-    if (!active && !needsApproval) {
-      const shown = finishedShown.get(project) || 0
-      if (shown >= SHOWN_PER_PROJECT) continue
-      finishedShown.set(project, shown + 1)
-    }
-    const journal = (await readJson($, `${dir}/journal.json`)) || {}
+    const { journal, title } = active || needsApproval
+      ? { journal: (await readJson($, `${dir}/journal.json`)) || {}, title: null }
+      : await readFinished($, dir, run)
     let outcome = run.outcome || journal.outcome || null
     if (outcome && outcome.status === 'waiting_plan_approval' && resumed.has(run.id)) {
       outcome = { ...outcome, status: 'plan_approved', summary: 'Plan approved; continued as a new run.' }
@@ -289,6 +319,9 @@ async function scan($: any): Promise<RunView[]> {
       outcome: outcome ? outcome.status || null : null,
       summary: outcome ? outcome.summary || null : null,
       prUrl: outcome ? outcome.pr_url || null : null,
+      prAt: outcome && outcome.pr_url ? run.finished_at || run.started_at || null : null,
+      openItems: outcome && outcome.open_items ? String(outcome.open_items) : null,
+      title,
       tries: 1,
       slot: run.slot || (journal.workspace && journal.workspace.slot) || null,
       log: active || waiting ? await readTail($, `${dir}/claude.log`) : [],
@@ -298,7 +331,16 @@ async function scan($: any): Promise<RunView[]> {
     out.push(view)
     if (!active && !waiting && !later) newest.set(ticket, view)
   }
-  return out
+  // Only now is it known which tickets have a PR (an older try may have opened it). Those all stay;
+  // the rest are cut per project. A plan waiting for approval needs an answer, so it is never cut.
+  const noPrShown = new Map<string, number>()
+  return out.filter(r => {
+    if (isActive(r) || r.outcome === 'waiting_plan_approval' || r.prUrl) return true
+    const project = projectName(r.repo)
+    const shown = noPrShown.get(project) || 0
+    noPrShown.set(project, shown + 1)
+    return shown < SHOWN_PER_PROJECT
+  })
 }
 
 
@@ -659,31 +701,55 @@ export const register: Register = on => {
 
     const recentRow = (r: RunView) => {
       const status = r.outcome || r.state
-      const pr = r.prUrl ? prName(r.prUrl) : null
       const age = ageText(r.finishedAt || r.startedAt, now)
       const isBad = r.state === 'interrupted' || /failed|help|rejected|blocked/.test(status)
       return (
         <Box key={`recent-${r.id}`} flexDirection="column" paddingX={1} borderStyle="round" borderDimColor>
           <Box flexDirection="row" justifyContent="space-between" gap={1}>
             <Text bold wrap="truncate-end">{r.key}{r.text ? ` · ${r.text.slice(0, 40)}` : ''}</Text>
-            <Text size="caption" color={status === 'pr_opened' ? 'success' : isBad ? 'error' : undefined}>{outcomeLabel(status)}</Text>
+            <Text size="caption" color={isBad ? 'error' : undefined}>{outcomeLabel(status)}</Text>
           </Box>
           <Text dimColor size="caption" wrap="truncate-end">
             {[age && `${age} ago`, r.tries > 1 && `${r.tries} tries`].filter(Boolean).join(' · ')}
           </Text>
           {r.summary && <Text dimColor size="caption" wrap="truncate-end">{r.summary}</Text>}
-          {r.prUrl && pr && (
-            <Box flexDirection="row" justifyContent="space-between" gap={1}>
-              <Text size="caption"><Link href={r.prUrl}>{pr.ref}</Link></Text>
-              <Button key={`open-pr-${r.id}`} label={`Open ${pr.kind}`} onPress={() => openInBrowser($, r.prUrl!)} />
-            </Box>
-          )}
         </Box>
       )
     }
-    // Runs come newest first, so the project with the latest run leads.
-    const recentGroups = [...new Set(recent.map(r => projectName(r.repo)))]
-      .map(title => ({ title, rows: recent.filter(r => projectName(r.repo) === title) }))
+
+    /* A ticket with a PR. A newer try that ended badly shows its outcome instead of the PR's. */
+    const prRow = (r: RunView) => {
+      const pr = prName(r.prUrl!)
+      const isOpened = r.outcome === 'pr_opened'
+      const what = r.title || r.text || r.summary
+      return (
+        <Box key={`pr-${r.id}`} flexDirection="column" paddingX={1} borderStyle="round" borderDimColor>
+          <Box flexDirection="row" justifyContent="space-between" gap={1}>
+            <Text bold wrap="truncate-end">{r.key}</Text>
+            <Text size="caption" color={!isOpened ? 'error' : r.openItems ? 'warning' : 'success'}>
+              {!isOpened ? outcomeLabel(r.outcome || r.state) : r.openItems ? 'Open items' : `${pr.kind} opened`}
+            </Text>
+          </Box>
+          {what && <Text size="caption" wrap="truncate-end">{what}</Text>}
+          {r.openItems && <Text dimColor size="caption" wrap="truncate-end">Open: {r.openItems}</Text>}
+          <Box flexDirection="row" justifyContent="space-between" gap={1}>
+            <Text dimColor size="caption">
+              <Link href={r.prUrl!}>{pr.ref}</Link>{[dayText(r.prAt), r.tries > 1 && `${r.tries} tries`].filter(Boolean).map(t => ` · ${t}`).join('')}
+            </Text>
+            <Button key={`open-pr-${r.id}`} label={`Open ${pr.kind}`} onPress={() => openInBrowser($, r.prUrl!)} />
+          </Box>
+        </Box>
+      )
+    }
+
+    const byProject = (rows: RunView[]) => [...new Set(rows.map(r => projectName(r.repo)))]
+      .map(title => ({ title, rows: rows.filter(r => projectName(r.repo) === title) }))
+    // Newest PR first, so the project with the latest PR leads.
+    const prGroups = byProject(recent.filter(r => r.prUrl).sort((a, b) => String(b.prAt).localeCompare(String(a.prAt))))
+    const noPr = recent.filter(r => !r.prUrl)
+    const picked = await read($, openProjectAtom)
+    const openProject = picked === null ? prGroups[0]?.title : picked
+    const noPrOpen = await read($, noPrOpenAtom)
 
     const reviewIsOn = await read($, reviewAtom)
     const upd = await read($, updateAtom)
@@ -763,15 +829,36 @@ export const register: Register = on => {
         {runs.length === 0 && <Text dimColor>No Conveyor runs yet. Start one with conveyor_start.</Text>}
         {slotsBlock}
         {[...waiting, ...active].map(card)}
-        {recent.length > 0 && (
-          <Box flexDirection="column" gap={1}>
-            <Text bold>Recent</Text>
-            {recentGroups.map(g => (
-              <Box key={`recent-group-${g.title}`} flexDirection="column">
+        {noPr.length > 0 && (
+          <Box flexDirection="column">
+            <Box flexDirection="row" justifyContent="space-between" gap={1}>
+              <Button key="no-pr" plain label={`${noPrOpen ? '▾' : '▸'} Ended without a PR`} onPress={() => update($, noPrOpenAtom, v => !v)} />
+              <Text dimColor size="caption">{noPr.length}</Text>
+            </Box>
+            {noPrOpen && byProject(noPr).map(g => (
+              <Box key={`no-pr-${g.title}`} flexDirection="column">
                 <Text dimColor size="caption">{g.title} · {g.rows.length}</Text>
                 {g.rows.map(recentRow)}
               </Box>
             ))}
+          </Box>
+        )}
+        {prGroups.length > 0 && (
+          <Box flexDirection="column" gap={1}>
+            <Text bold>Recent PRs</Text>
+            {/* An open project lists every PR; the pane itself scrolls (a Box can only scroll on the terminal). */}
+            {prGroups.map(g => {
+              const isOpen = g.title === openProject
+              return (
+                <Box key={`prs-${g.title}`} flexDirection="column">
+                  <Box flexDirection="row" justifyContent="space-between" gap={1}>
+                    <Button key={`project-${g.title}`} plain label={`${isOpen ? '▾' : '▸'} ${g.title}`} onPress={() => update($, openProjectAtom, () => (isOpen ? '' : g.title))} />
+                    <Text dimColor size="caption">{[String(g.rows.length), dayText(g.rows[0]!.prAt)].filter(Boolean).join(' · ')}</Text>
+                  </Box>
+                  {isOpen && g.rows.map(prRow)}
+                </Box>
+              )
+            })}
           </Box>
         )}
       </Box>
