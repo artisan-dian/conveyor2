@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased: the panel shows the commit hash again
+
+- **The update line names the installed commit** (`Conveyor 2ed4a7a · up to date`) instead of the version number, which
+  stays the same between releases. The update message and toasts show the hash too.
+
 ## Unreleased: the panel's Recent list is grouped by project
 
 - **Recent is grouped by project**, the one with the latest run first, instead of by whether there is a PR.
