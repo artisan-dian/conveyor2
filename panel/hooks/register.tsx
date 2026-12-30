@@ -12,7 +12,7 @@ const TITLE = 'Conveyor'
 const SLOTS_PANE = 'conveyor-slots'
 const SLOTS_TITLE = 'Conveyor slots'
 const POLL_MS = 3000
-const SHOWN_RECENT = 5
+const SHOWN_PER_PROJECT = 3
 const LOG_KEEP = 20
 const TAIL_BYTES = 24 * 1024
 
@@ -43,7 +43,6 @@ export const updateView = (s: any, now: number): UpdateView | null => {
   return {
     status: updateStatus(s, now),
     installedSha: s.installed_sha || null,
-    installedVersion: typeof s.installed_version === 'string' && s.installed_version ? s.installed_version : null,
     availableSha: s.available_sha || null,
     checkedAt: Number(s.checked_at) || null,
     lastError: s.last_error || null,
@@ -65,18 +64,6 @@ export const settingsScript = (updaterScript: string): string =>
   fwd(updaterScript).replace(/\/mcp\/[^/]+$/, '/engine/lib/settings.js')
 
 const short = (sha: string | null) => (sha ? sha.slice(0, 7) : 'unknown')
-
-/* What the panel calls the installed Conveyor: its version (v2.2.0), or the short
- * commit hash when update.json predates installed_version. */
-export const installedLabel = (upd: Pick<UpdateView, 'installedVersion' | 'installedSha'>): string =>
-  upd.installedVersion ? `v${upd.installedVersion}` : short(upd.installedSha)
-
-/* The update line's text, before " · checked HH:MM". */
-export const updateLine = (upd: UpdateView): string =>
-  upd.status === 'installing' ? 'Installing Conveyor update…'
-    : upd.status === 'restart' ? `Conveyor ${installedLabel(upd)} installed`
-    : upd.status === 'available' ? `Conveyor ${installedLabel(upd)} · update available`
-    : `Conveyor ${installedLabel(upd)} · up to date`
 
 /* The run skill's stages, grouped into the steps the pane shows. */
 export const STEPS: { label: string; stages: string[] }[] = [
@@ -259,13 +246,14 @@ async function scan($: any): Promise<RunView[]> {
   const resumed = new Set(found.map(f => f.run.resume_of).filter(Boolean))
 
   const out: RunView[] = []
-  let finishedShown = 0
+  const finishedShown = new Map<string, number>()
   // A ticket's newest finished run; its older ones only add to `tries`.
   const newest = new Map<string, RunView>()
   const stopCache = new Map<string, boolean>()
   for (const { dir, run } of found) {
     const active = run.state === 'running' || run.state === 'starting'
-    const ticket = `${run.repo || ''}|${run.key || run.id}`
+    const project = projectName(run.repo)
+    const ticket = `${project}|${run.key || run.id}`
     const later = newest.get(ticket)
     // A plan still waiting for approval keeps its own card.
     if (!active && later && run.outcome && (run.outcome.status !== 'waiting_plan_approval' || resumed.has(run.id))) {
@@ -273,8 +261,13 @@ async function scan($: any): Promise<RunView[]> {
       later.prUrl = later.prUrl || run.outcome.pr_url || null
       continue
     }
-    if (!active && finishedShown >= SHOWN_RECENT) continue
-    if (!active) finishedShown++
+    // A plan waiting for approval needs an answer, so the limit never hides it.
+    const needsApproval = run.outcome && run.outcome.status === 'waiting_plan_approval' && !resumed.has(run.id)
+    if (!active && !needsApproval) {
+      const shown = finishedShown.get(project) || 0
+      if (shown >= SHOWN_PER_PROJECT) continue
+      finishedShown.set(project, shown + 1)
+    }
     const journal = (await readJson($, `${dir}/journal.json`)) || {}
     let outcome = run.outcome || journal.outcome || null
     if (outcome && outcome.status === 'waiting_plan_approval' && resumed.has(run.id)) {
@@ -310,6 +303,9 @@ async function scan($: any): Promise<RunView[]> {
 
 
 const fwd = (p: string) => String(p || '').replace(/\\/g, '/')
+
+/* A project is its repo folder's name, so checkouts of one repo in two places count as one. */
+const projectName = (repo: string) => sep(fwd(repo)).split('/').pop() || 'Unknown project'
 
 /* A slot's state from its holding run: working, waiting for plan approval, or over (never released). */
 export const slotStatus = (
@@ -422,13 +418,13 @@ async function setReview($: any, on: boolean) {
 
 async function checkForUpdate($: any) {
   const r = await runUpdater($, 'check')
-  if (r && r.status) $.ui.toast(r.status === 'available' ? 'Conveyor update available.' : r.status === 'current' ? 'Conveyor is up to date.' : `Conveyor: ${r.status}`)
+  if (r && r.status) $.ui.toast(r.status === 'available' ? `Conveyor update available: ${short(r.available_sha)}` : r.status === 'current' ? 'Conveyor is up to date.' : `Conveyor: ${r.status}`)
   else if (r && r.reason) $.ui.toast(`Conveyor update check failed: ${r.reason}`)
 }
 
 async function installUpdate($: any) {
   const r = await runUpdater($, 'install')
-  $.ui.toast(r && r.started ? 'Installing Conveyor update…' : `Conveyor update not started: ${(r && r.reason) || 'unknown reason'}`)
+  $.ui.toast(r && r.started ? `Installing Conveyor ${short(r.sha)}…` : `Conveyor update not started: ${(r && r.reason) || 'unknown reason'}`)
 }
 
 /* Only write when something changed, so the pane redraws on news alone. */
@@ -673,7 +669,7 @@ export const register: Register = on => {
             <Text size="caption" color={status === 'pr_opened' ? 'success' : isBad ? 'error' : undefined}>{outcomeLabel(status)}</Text>
           </Box>
           <Text dimColor size="caption" wrap="truncate-end">
-            {[fwd(sep(r.repo)).split('/').pop(), age && `${age} ago`, r.tries > 1 && `${r.tries} tries`].filter(Boolean).join(' · ')}
+            {[age && `${age} ago`, r.tries > 1 && `${r.tries} tries`].filter(Boolean).join(' · ')}
           </Text>
           {r.summary && <Text dimColor size="caption" wrap="truncate-end">{r.summary}</Text>}
           {r.prUrl && pr && (
@@ -685,10 +681,9 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const recentGroups = [
-      { title: 'Pull requests', rows: recent.filter(r => r.prUrl) },
-      { title: 'No pull request', rows: recent.filter(r => !r.prUrl) },
-    ].filter(g => g.rows.length > 0)
+    // Runs come newest first, so the project with the latest run leads.
+    const recentGroups = [...new Set(recent.map(r => projectName(r.repo)))]
+      .map(title => ({ title, rows: recent.filter(r => projectName(r.repo) === title) }))
 
     const reviewIsOn = await read($, reviewAtom)
     const upd = await read($, updateAtom)
@@ -701,7 +696,10 @@ export const register: Register = on => {
             color={upd.status === 'available' ? 'suggestion' : upd.status === 'restart' ? 'warning' : undefined}
             dimColor={upd.status === 'current'}
           >
-            {updateLine(upd)}
+            {upd.status === 'installing' ? `Installing Conveyor ${short(upd.availableSha)}…`
+              : upd.status === 'restart' ? `Conveyor ${short(upd.installedSha)} installed`
+              : upd.status === 'available' ? `Conveyor update available: ${short(upd.availableSha)}`
+              : `Conveyor ${short(upd.installedSha)} · up to date`}
             {upd.checkedAt && upd.status !== 'restart' ? ` · checked ${new Date(upd.checkedAt).toTimeString().slice(0, 5)}` : ''}
           </Text>
           <Box flexDirection="row" gap={1}>
