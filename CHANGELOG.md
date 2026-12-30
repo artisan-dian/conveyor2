@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: browse recent PRs by project in the panel
+
+- **Recent PRs lists projects**, the one with the latest PR first, each with its PR count and latest date. Pressing one
+  drops down every PR Conveyor opened there and closes the others; the pane scrolls through a long list.
+- **Each PR shows its ticket's title, day and open items**, and says Open items instead of PR opened when it has some.
+- **Runs that ended without a PR** moved to a row of their own above, closed until pressed, still three per project.
+
 ## Unreleased: the panel shows the commit hash again
 
 - **The update line names the installed commit** (`Conveyor 2ed4a7a · up to date`) instead of the version number, which

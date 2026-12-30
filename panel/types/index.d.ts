@@ -14,6 +14,12 @@ export type RunView = {
   summary: string | null
   /** this run's PR, or the newest one an earlier finished run of the same ticket opened */
   prUrl: string | null
+  /** when the run that opened prUrl finished */
+  prAt: string | null
+  /** what that run left open on its PR, one line */
+  openItems: string | null
+  /** the ticket's title, for finished runs that read one */
+  title: string | null
   /** finished runs of this ticket folded into this row, itself included */
   tries: number
   slot: string | null
@@ -65,6 +71,12 @@ declare module 'claude-code' {
       slots: Shaped<SlotView[]>
       expanded: Shaped<Expanded>
       checkedAt: Shaped<number>
+      /** whether review is on for every project */
+      review: Shaped<boolean>
+      /** the project whose PRs are dropped down: null until one is picked, '' when closed */
+      openProject: Shaped<string | null>
+      /** whether the runs that ended without a PR are shown */
+      noPrOpen: Shaped<boolean>
       update: Shaped<UpdateView | null>
       /** the update action under way from this pane: check, install, or '' */
       updateBusy: Shaped<'' | 'check' | 'install'>

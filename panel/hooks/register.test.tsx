@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { HEARTBEAT_STALE_MS, UPDATE_LOCK_MS, browserCommand, lostReason, outcomeLabel, prName, reviewOn, settingsScript, slotStatus, updateStatus } from './register'
+import { HEARTBEAT_STALE_MS, UPDATE_LOCK_MS, browserCommand, dayText, lostReason, outcomeLabel, prName, reviewOn, settingsScript, slotStatus, ticketTitle, updateStatus } from './register'
 
 const PANE = {
   plugin: 'conveyor-panel',
@@ -88,7 +88,12 @@ test('the pane shows a running run with its stage and latest actions', async ($,
     expect(await ui.find({ type: 'Text', text: /Read: a\.blade\.php/ })).toBeTruthy()
     // only the last three log lines unless expanded
     expect(await ui.find({ type: 'Text', text: /session started/ })).toBeFalsy()
+    // a run that ended without a PR is counted, and shown on demand
+    expect(await ui.find({ type: 'Button', key: 'no-pr' } as any)).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /vendor copy timed out/ })).toBeFalsy()
+    await ui.press({ type: 'Button', key: 'no-pr' } as any)
     expect(await ui.find({ type: 'Text', text: /vendor copy timed out/ })).toBeTruthy()
+    await ui.press({ type: 'Button', key: 'no-pr' } as any)
     await ui.unmount()
   }
 })
@@ -151,6 +156,7 @@ test('a run whose launcher died shows as interrupted at its last stage, and its 
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /^KB-783/ }))?.text).toBe('KB-783')
+  await ui.press({ type: 'Button', key: 'no-pr' } as any)
   expect(await ui.find({ type: 'Text', text: /launcher stopped .* without recording an outcome/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /▸ Review/ })).toBeFalsy()
   await ui.unmount()
@@ -323,7 +329,7 @@ function addRuns(runs: [id: string, key: string, started: string, outcome: any, 
   }
 }
 
-test('Recent: grouped by project, one row per ticket however often it was retried', async ($, on) => {
+test('Recent PRs: one row per ticket however often it was retried', async ($, on) => {
   const removeRuns = addRuns([
     ['run-e', 'KB-1', '2026-12-10T05:00:00Z', { status: 'pr_opened', summary: 'cart fixed', pr_url: RECENT_MR }],
     // with run-e, more runs than the list has rows
@@ -338,19 +344,20 @@ test('Recent: grouped by project, one row per ticket however often it was retrie
     await $.command.run({ command: 'conveyor', args: '' } as any)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect(await ui.find({ type: 'Text', text: /^shop · 2$/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /^repo · 2$/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /ago · 6 tries$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /^2 · 10 Dec$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /· 6 tries$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /crash/ })).toBeFalsy()
     expect(await ui.find({ type: 'Text', text: /^Needs help$/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /vendor copy timed out/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-pr-run-g' } as any)).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-pr-run-c' } as any)).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: /^repo · 2$/ })).toBeFalsy()
+    await ui.press({ type: 'Button', key: 'no-pr' } as any)
+    expect(await ui.find({ type: 'Text', text: /^repo · 2$/ })).toBeTruthy()
     await ui.unmount()
   } finally { removeRuns() }
 })
 
-test('Recent: three tickets a project, checkouts of one repo together, a waiting plan never hidden', async ($, on) => {
+test('Ended without a PR: three tickets a project, checkouts of one repo together, a waiting plan never hidden', async ($, on) => {
   const failed = (summary: string) => ({ status: 'needs_help', summary })
   const removeRuns = addRuns([
     ...[1, 2, 3, 4].map((i): [string, string, string, any] => [`run-s${i}`, `KB-${i}`, `2026-12-10T0${9 - i}:00:00Z`, failed(`shop ticket ${i}`)]),
@@ -365,6 +372,8 @@ test('Recent: three tickets a project, checkouts of one repo together, a waiting
     await $.command.run({ command: 'conveyor', args: '' } as any)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /KB-9/ })).toBeTruthy()
+    await ui.press({ type: 'Button', key: 'no-pr' } as any)
     expect(await ui.find({ type: 'Text', text: /^shop · 3$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /shop ticket 3/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /shop ticket 4/ })).toBeFalsy()
@@ -375,7 +384,7 @@ test('Recent: three tickets a project, checkouts of one repo together, a waiting
   } finally { removeRuns() }
 })
 
-test('Recent: the Open MR button opens the MR in the default browser, and says so when it cannot', async ($, on) => {
+test('Recent PRs: the Open MR button opens the MR in the default browser, and says so when it cannot', async ($, on) => {
   const removeRuns = addRuns([['run-e', 'KB-1', '2026-12-10T05:00:00Z', { status: 'pr_opened', summary: 'cart fixed', pr_url: RECENT_MR }]])
   const ran: string[][] = []
   const toasts: string[] = []
@@ -397,4 +406,49 @@ test('Recent: the Open MR button opens the MR in the default browser, and says s
     expect(toasts.some(t => t.includes(RECENT_MR))).toBe(true)
     await ui.unmount()
   } finally { removeRuns() }
+})
+
+test('ticketTitle and dayText', () => {
+  expect(ticketTitle('KB-1: [P3 Remove][shop] Fix the cart\nType: Story', 'KB-1')).toBe('Fix the cart')
+  expect(ticketTitle('KB-1: [WIP]', 'KB-1')).toBe('[WIP]')
+  expect(ticketTitle('A pasted task', 'KB-1')).toBe(null)
+  expect(ticketTitle('', 'KB-1')).toBe(null)
+  expect(dayText('2026-12-10T05:00:00Z')).toBe('10 Dec')
+  expect(dayText(null)).toBe('')
+})
+
+test('Recent PRs: picking a project drops down every PR it has, one project at a time', async ($, on) => {
+  const opened = (n: number, extra = {}) => ({ status: 'pr_opened', summary: `change ${n}`, pr_url: `https://github.com/a/x/pull/${n}`, ...extra })
+  const removeRuns = addRuns([
+    ...[1, 2, 3, 4, 5, 6].map((i): [string, string, string, any] => [`run-p${i}`, `KB-${i}`, `2026-12-10T0${9 - i}:00:00Z`, opened(i)]),
+    ['run-q1', 'TM-1', '2026-12-09T05:00:00Z', opened(21, { open_items: 'BM copy untested' }), 'C:/code/admin'],
+    // four newer failures: this ticket is past the limit for runs without a PR, but its first try opened one
+    ...[1, 2, 3, 4].map((i): [string, string, string, any, string] => [`run-r${i}`, `TM-${i + 5}`, `2026-12-09T0${9 - i}:30:00Z`, { status: 'env_failed', summary: 'no db' }, 'C:/code/admin']),
+    ['run-r5', 'TM-9', '2026-12-08T05:00:00Z', opened(20), 'C:/code/admin'],
+  ])
+  FILES[`${P}/run-q1/ticket.txt`] = 'TM-1: [BE] Encrypt staff rows\nType: Subtask'
+  try {
+    fakeDisk(on)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.command.run({ command: 'conveyor', args: '' } as any)
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const has = async (id: string) => !!(await ui.find({ type: 'Button', key: `open-pr-${id}` } as any))
+    // the project with the latest PR starts open, with all six
+    for (const i of [1, 2, 3, 4, 5, 6]) expect(await has(`run-p${i}`)).toBe(true)
+    expect(await has('run-q1')).toBe(false)
+
+    await ui.press({ type: 'Button', key: 'project-admin' } as any)
+    expect(await has('run-p1')).toBe(false)
+    expect(await has('run-q1')).toBe(true)
+    expect(await has('run-r4')).toBe(true)
+    expect(await ui.find({ type: 'Text', text: /^Encrypt staff rows$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /^Open items$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /BM copy untested/ })).toBeTruthy()
+
+    await ui.press({ type: 'Button', key: 'project-admin' } as any)
+    expect(await has('run-q1')).toBe(false)
+    expect(await has('run-p1')).toBe(false)
+    await ui.unmount()
+  } finally { removeRuns(); delete FILES[`${P}/run-q1/ticket.txt`] }
 })
