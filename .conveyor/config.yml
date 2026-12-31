@@ -1,0 +1,45 @@
+# Conveyor 2 project config. Commit this file.
+# Written by conveyor_init; edit anything it guessed wrong.
+version: 2
+
+tracker:
+  provider: none          # jira, or none (tasks given as text)
+
+scm:
+  provider: github
+  remote: origin
+  base: main               # tasks start here; PRs target it
+  protected: [main]   # a run can never push to these
+  branch_template: "conveyor/{task}"
+  pr:
+    target: main
+    reviewers: []
+
+workspace:
+  provider: slots          # or script, to hand slots to your own pool script
+  slots:
+    count: 3                 # how many tasks can run at once
+    copy: []       # copied from your checkout into each new slot
+    mirror: []     # folders copied from your checkout before setup (robocopy / APFS clone / rsync)
+    setup: []               # commands to install dependencies in a new slot
+    lockfiles: []
+    prepare: []             # run on every claim, on the task branch: e.g. create + migrate the slot DB
+
+stages:
+  plan:
+    approval: gated         # auto, or gated (wait for conveyor_approve_plan); scheduled runs are always auto
+  implement:
+    skill: null             # a skill with your coding standards; one for the whole team: .claude/skills/project-standards
+  review:
+    skill: null             # a skill with your review standards, if you have one
+    max_fix_loops: 2
+  test:
+    command: node
+    files_per_run: one      # plain node scripts: run each related test file as `node <file>`
+    cwd: .
+    probe: "node engine/tests/suite-cmd.test.js"     # conveyor_doctor runs this to prove the tests start
+    infra_signatures: []    # regexes that mean "environment broken", not "test failed"
+
+notify:
+  desktop: true
+  tracker_comment: true

@@ -4,3 +4,4 @@ node_modules/
 
 # written by the Claude Code engine when it loads the panel
 panel/.claude-plugin/types/
+.conveyor/STOP
