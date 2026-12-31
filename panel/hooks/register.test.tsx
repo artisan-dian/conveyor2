@@ -109,7 +109,7 @@ test('each project card draws its slots, and opens the project\'s details', asyn
   for (const text of [/^Slot 1$/, /^Slot 5$/, /^Busy$/, /^Held$/, /^Stuck$/, /^Free$/]) {
     expect(await ui.find({ type: 'Text', text })).toBeTruthy()
   }
-  expect(await ui.find({ type: 'Button', text: /^All slots$/ } as any)).toBeTruthy()
+  expect(await ui.find({ type: 'Button', text: /^All slots$/ } as any)).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /▸ Build/ })).toBeFalsy()
   await ui.press({ type: 'Button', key: 'open-project-repo' } as any)
   expect(await ui.find({ type: 'Text', text: /▸ Build/ })).toBeTruthy()
@@ -461,9 +461,9 @@ test('Projects lists every set-up project once, as a list or a grid', async ($, 
     expect(await ui.find({ type: 'Text', text: /Projects · \d/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /github · main_v2/ })).toBeTruthy()
     await ui.press({ key: 'view-grid' })
-    expect(await ui.find({ type: 'Button', text: /● Grid/ } as any)).toBeTruthy()
+    expect(await ui.find({ type: 'Button', text: /● ▦/ } as any)).toBeTruthy()
     await ui.press({ key: 'view-list' })
-    expect(await ui.find({ type: 'Button', text: /● List/ } as any)).toBeTruthy()
+    expect(await ui.find({ type: 'Button', text: /● ☰/ } as any)).toBeTruthy()
     await ui.unmount()
   } finally {
     for (const f of added) delete FILES[f]

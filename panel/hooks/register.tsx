@@ -635,7 +635,7 @@ export const register: Register = on => {
     return { text: notShown ? `Conveyor slots pane could not be shown: ${notShown}` : 'Conveyor slots pane opened.' }
   })
 
-  /* Every project's slots in one place: a pane of its own, opened by /conveyor-slots or the runs pane's All slots button. */
+  /* Every project's slots in one place: a pane of its own, opened by /conveyor-slots. */
   on('ui.render', { component: 'Pane', requestId: SLOTS_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const slots = await read($, slotsAtom)
@@ -901,9 +901,8 @@ export const register: Register = on => {
         <Box flexDirection="row" justifyContent="space-between">
           <Text bold>Projects · {cards.length}</Text>
           <Box flexDirection="row" gap={1}>
-            <Button key="view-list" label={isGrid ? 'List' : '● List'} onPress={() => setLayout($, 'list')} />
-            <Button key="view-grid" label={isGrid ? '● Grid' : 'Grid'} onPress={() => setLayout($, 'grid')} />
-            {slots.length > 0 && <Button key="all-slots" label="All slots" onPress={() => openPane($, 'All slots', SLOTS_PANE, SLOTS_TITLE)} />}
+            <Button key="view-list" label={isGrid ? '☰' : '● ☰'} onPress={() => setLayout($, 'list')} />
+            <Button key="view-grid" label={isGrid ? '● ▦' : '▦'} onPress={() => setLayout($, 'grid')} />
           </Box>
         </Box>
         {cards.length === 0 && <Text dimColor size="caption" wrap="wrap">No project is set up yet. Ask Claude to "set up Conveyor here" in one.</Text>}
