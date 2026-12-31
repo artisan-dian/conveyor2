@@ -855,13 +855,17 @@ export const register: Register = on => {
       }))
       return [...mine, ...missing]
     }
-    const slotBox = (p: ProjectView, s: SlotView) => (
-      <Box key={`box-${p.name}-${s.slot}`} flexDirection="column" paddingX={1} borderStyle="round" borderDimColor width="32%">
+    const slotBox = (p: ProjectView, s: SlotView, isFull = false) => (
+      <Box key={`box-${p.name}-${s.slot}`} flexDirection="column" paddingX={2} paddingY={1} borderStyle="round" borderDimColor width="32%">
         <Text size="caption" bold>{s.slot.replace(/^slot[- ]/, 'Slot ')}</Text>
         <Text size="caption" color={SLOT_COLOR[s.status]} dimColor={s.status === 'unused'}>{SLOT_LABEL[s.status]}</Text>
         {s.task && <Text size="caption" wrap="truncate-end">{s.task}</Text>}
         {(s.stage || s.claimedAt) && (
           <Text dimColor size="caption" wrap="truncate-end">{[s.stage, s.claimedAt ? ageText(s.claimedAt, now) : ''].filter(Boolean).join(' · ')}</Text>
+        )}
+        {isFull && s.branch && <Text dimColor size="caption" wrap="truncate-middle">{s.branch}</Text>}
+        {isFull && s.status !== 'unused' && s.note && (
+          <Text dimColor={s.status !== 'stale'} color={s.status === 'stale' ? 'error' : undefined} size="caption" wrap="wrap">{s.note}</Text>
         )}
       </Box>
     )
@@ -882,7 +886,7 @@ export const register: Register = on => {
       )
     }
     const projectItem = (p: ProjectView) => (
-      <Box key={`project-item-${p.name}`} flexDirection="column" gap={1} paddingX={1} borderStyle="round" borderColor="inactive" width={isGrid ? '48%' : undefined}>
+      <Box key={`project-item-${p.name}`} flexDirection="column" gap={2} paddingX={2} paddingY={1} borderStyle="round" borderColor="inactive" width={isGrid ? '48%' : undefined}>
         <Box flexDirection="row" justifyContent="space-between" gap={1}>
           {heading(p)}
           <Button key={`open-project-${p.name}`} label="Details ›" onPress={() => update($, detailAtom, () => p.name)} />
@@ -893,7 +897,7 @@ export const register: Register = on => {
       </Box>
     )
     const projectsBlock = (
-      <Box flexDirection="column" gap={1}>
+      <Box flexDirection="column" gap={2}>
         <Box flexDirection="row" justifyContent="space-between">
           <Text bold>Projects · {cards.length}</Text>
           <Box flexDirection="row" gap={1}>
@@ -903,7 +907,7 @@ export const register: Register = on => {
           </Box>
         </Box>
         {cards.length === 0 && <Text dimColor size="caption" wrap="wrap">No project is set up yet. Ask Claude to "set up Conveyor here" in one.</Text>}
-        <Box flexDirection={isGrid ? 'row' : 'column'} flexWrap={isGrid ? 'wrap' : 'nowrap'} gap={1}>
+        <Box flexDirection={isGrid ? 'row' : 'column'} flexWrap={isGrid ? 'wrap' : 'nowrap'} gap={2}>
           {cards.map(projectItem)}
         </Box>
       </Box>
@@ -917,17 +921,32 @@ export const register: Register = on => {
       const running = of([...waiting, ...active])
       const prs = of(recent).filter(r => r.prUrl).sort((a, b) => String(b.prAt).localeCompare(String(a.prAt)))
       const noPr = of(recent).filter(r => !r.prUrl)
-      const mine = slots.filter(s => s.project === detail!.name)
+      const boxes = slotsOf(detail!)
+      const free = boxes.filter(s => s.status === 'free' || s.status === 'unused').length
       return (
-        <Box flexDirection="column" gap={1}>
+        <Box flexDirection="column" gap={2}>
           <Box flexDirection="row">
             <Button key="back" label="‹ Projects" onPress={() => update($, detailAtom, () => '')} />
           </Box>
           {heading(detail!)}
-          {mine.length > 0
-            ? slotList({ Box, Text }, mine, now)
-            : <Text dimColor size="caption">No slot created yet. A project's slots appear after its first run.</Text>}
-          {running.map(card)}
+          {boxes.length > 0 && (
+            <Box flexDirection="column" gap={1}>
+              <Text bold>Slots · {free} of {boxes.length} free</Text>
+              <Box flexDirection="row" flexWrap="wrap" gap={1}>
+                {boxes.map(s => slotBox(detail!, s, true))}
+              </Box>
+            </Box>
+          )}
+          {running.length > 0 && (
+            <Box flexDirection="column" gap={1}>
+              <Text bold>Current runs · {running.length}</Text>
+              {running.map(r => (
+                <Box key={`run-box-${r.id}`} flexDirection="column" paddingX={2} borderStyle="round" borderColor="inactive">
+                  {card(r)}
+                </Box>
+              ))}
+            </Box>
+          )}
           {running.length + prs.length + noPr.length === 0 && <Text dimColor>No Conveyor runs yet. Start one with conveyor_start.</Text>}
           {noPr.length > 0 && (
             <Box flexDirection="column">
@@ -949,7 +968,7 @@ export const register: Register = on => {
     }
 
     return (
-      <Box flexDirection="column" gap={1}>
+      <Box flexDirection="column" gap={2}>
         <Box flexDirection="row" justifyContent="space-between">
           <Text dimColor size="caption">
           {active.length} running · {waiting.length} waiting
