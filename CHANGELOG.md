@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased: the panel lists your projects
+
+- **Projects** in the Conveyor pane shows every project set up on this machine, as a list or a grid; the choice
+  is remembered. `conveyor_init` records each one in `~/.conveyor2/projects.json`.
+
 ## Unreleased: setup works on Windows when paths have spaces and Desktop has moved its data
 
 - **Setup quotes what it passes to `claude`.** With npm's `claude.cmd`, `C:\Program Files\nodejs\node.exe` was split at

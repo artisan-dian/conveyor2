@@ -6,7 +6,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { git, which } = require('../engine/lib/common');
+const { git, which, home } = require('../engine/lib/common');
 const standards = require('../engine/lib/standards');
 const config = require('../engine/lib/config');
 
@@ -158,8 +158,24 @@ function toYaml(c) {
   return L.join('\n');
 }
 
+/* The projects set up on this machine, for the pane's list. Losing it only hides a project there,
+ * so a failure never stops the setup. */
+function remember(repo) {
+  try {
+    const file = path.join(home(), 'projects.json');
+    let known = [];
+    try { known = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first project */ }
+    const dir = path.resolve(repo);
+    if (!Array.isArray(known)) known = [];
+    if (known.includes(dir)) return;
+    fs.mkdirSync(home(), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([...known, dir], null, 2));
+  } catch { /* the pane still finds folders Claude Code has opened */ }
+}
+
 function init({ repo, answers = {}, overwrite = false }) {
   const p = config.configPath(repo);
+  remember(repo);
   if (fs.existsSync(p) && !overwrite) {
     const cfg = config.load(repo);
     return { written: false, path: p, exists: true, problems: config.problems(cfg),

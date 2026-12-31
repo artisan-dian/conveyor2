@@ -64,6 +64,18 @@ export type UpdateView = {
 /** What a run's card has expanded: its log or its plan. */
 export type Expanded = Record<string, 'log' | 'plan'>
 
+/** A project set up for Conveyor on this machine. */
+export type ProjectView = {
+  name: string
+  path: string
+  /** scm.provider and scm.base of its .conveyor/config.yml */
+  provider: string | null
+  base: string | null
+}
+
+/** How the pane lays out the projects. */
+export type Layout = 'list' | 'grid'
+
 declare module 'claude-code' {
   interface PluginState {
     'conveyor-panel': {
@@ -78,6 +90,8 @@ declare module 'claude-code' {
       /** whether the runs that ended without a PR are shown */
       noPrOpen: Shaped<boolean>
       update: Shaped<UpdateView | null>
+      projects: Shaped<ProjectView[]>
+      layout: Shaped<Layout>
       /** the update action under way from this pane: check, install, or '' */
       updateBusy: Shaped<'' | 'check' | 'install'>
     }

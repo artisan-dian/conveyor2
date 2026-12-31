@@ -5,7 +5,7 @@ import { atom, read, update } from 'claude-code'
  * Open PR / Open MR, which opens a finished run's pull request in the default browser. */
 import type { Register } from 'claude-code'
 
-import type { Expanded, RunView, SlotView, UpdateView } from '../types'
+import type { Expanded, Layout, ProjectView, RunView, SlotView, UpdateView } from '../types'
 
 const PANE = 'conveyor-runs'
 const TITLE = 'Conveyor'
@@ -26,6 +26,8 @@ const reviewAtom = atom({ plugin: 'conveyor-panel', key: 'review' } as const, tr
 const openProjectAtom = atom({ plugin: 'conveyor-panel', key: 'openProject' } as const, null as string | null, { shape: 'open-project-1' })
 const noPrOpenAtom = atom({ plugin: 'conveyor-panel', key: 'noPrOpen' } as const, false as boolean, { shape: 'no-pr-open-1' })
 const updateBusyAtom = atom({ plugin: 'conveyor-panel', key: 'updateBusy' } as const, '' as '' | 'check' | 'install', { shape: 'update-busy-1' })
+const projectsAtom = atom({ plugin: 'conveyor-panel', key: 'projects' } as const, [] as ProjectView[], { shape: 'projects-1' })
+const layoutAtom = atom({ plugin: 'conveyor-panel', key: 'layout' } as const, 'list' as Layout, { shape: 'layout-1' })
 
 /* The installer's lock, as in mcp/autoupdate.js. */
 export const UPDATE_LOCK_MS = 10 * 60000
@@ -416,6 +418,48 @@ async function scanSlots($: any): Promise<SlotView[]> {
   return out
 }
 
+/* Claude Code's list of opened folders is large and changes often: parsed again only when it has. */
+let opened: { mtimeMs: number; dirs: string[] } = { mtimeMs: -1, dirs: [] }
+async function openedFolders($: any, file: string): Promise<string[]> {
+  const stat = await $.fs.stat(file).catch(() => null)
+  if (!stat) return []
+  if (stat.mtimeMs !== opened.mtimeMs) {
+    const json = await readJson($, file)
+    if (json) opened = { mtimeMs: stat.mtimeMs, dirs: Object.keys(json.projects || {}) }
+  }
+  return opened.dirs
+}
+
+/* Every project with a .conveyor/config.yml: those conveyor_init recorded, the folders Claude Code
+ * has opened and the repos of past runs. Slots and worktrees are copies, not projects. */
+async function scanProjects($: any, runs: RunView[]): Promise<ProjectView[]> {
+  const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
+  if (!home) return []
+  const base = sep(fwd(home))
+  const recorded = await readJson($, `${base}/.conveyor2/projects.json`)
+  const dirs = [...(Array.isArray(recorded) ? recorded : []), ...(await openedFolders($, `${base}/.claude.json`)), ...runs.map(r => r.repo)]
+  // One entry per folder however it is spelled (c:\x and C:/x).
+  const byKey = new Map<string, string>()
+  for (const d of dirs) {
+    const path = sep(fwd(d))
+    if (path && !/\/\.conveyor2\/slots\/|\/\.claude\/worktrees\//i.test(path)) byKey.set(path.toLowerCase(), byKey.get(path.toLowerCase()) ?? path)
+  }
+  const out: ProjectView[] = []
+  for (const path of byKey.values()) {
+    const yml: string | null = await $.fs.read(`${path}/.conveyor/config.yml`).catch(() => null)
+    if (yml === null) continue
+    const scm = (key: string) => new RegExp(`^scm:[\\s\\S]*?^ +${key}: *"?([^"#\\r\\n]+?)"? *(?:#.*)?$`, 'm').exec(yml)?.[1] || null
+    out.push({ name: projectName(path), path, provider: scm('provider'), base: scm('base') })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+async function setLayout($: any, layout: Layout) {
+  await update($, layoutAtom, () => layout)
+  // Remembered for the next session; the pane works without it.
+  await $.store.set('layout', layout).catch(() => {})
+}
+
 async function scanUpdate($: any): Promise<UpdateView | null> {
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
   if (!home) return null
@@ -487,6 +531,11 @@ async function refresh($: any) {
       const prev = await read($, runsAtom)
       if (JSON.stringify(prev) !== JSON.stringify(next)) await update($, runsAtom, () => next)
     }
+    const projects = await scanProjects($, next || []).catch(() => null)
+    if (projects) {
+      const prev = await read($, projectsAtom)
+      if (JSON.stringify(prev) !== JSON.stringify(projects)) await update($, projectsAtom, () => projects)
+    }
     const slots = await scanSlots($).catch(() => null)
     if (slots) {
       const prev = await read($, slotsAtom)
@@ -557,6 +606,8 @@ export const register: Register = on => {
     // The desktop app attaches after session.start, so this open can fail with no-surface;
     // session.attach below opens it again once the app is there.
     void openPane($, 'session start')
+    const layout = await $.store.get('layout').catch(() => null)
+    if (layout === 'list' || layout === 'grid') await update($, layoutAtom, () => layout)
     if (!ticking) {
       ticking = true
       void refresh($)
@@ -813,6 +864,39 @@ export const register: Register = on => {
       </Box>
     )
 
+    const known = await read($, projectsAtom)
+    const layout = await read($, layoutAtom)
+    const isGrid = layout === 'grid'
+    const projectItem = (p: ProjectView) => {
+      const mine = slots.filter(s => s.project === p.name)
+      const running = active.filter(r => projectName(r.repo) === p.name).length
+      const facts = [p.provider, p.base, running && `${running} running`,
+        mine.length && `${mine.filter(s => s.status === 'free' || s.status === 'unused').length} of ${mine.length} slots free`]
+        .filter(Boolean).join(' · ')
+      return (
+        <Box key={`project-item-${p.path}`} flexDirection="column" paddingX={1} borderStyle="round" borderDimColor width={isGrid ? '48%' : undefined}>
+          <Text bold wrap="truncate-end">{p.name}</Text>
+          {facts && <Text size="caption" wrap="truncate-end">{facts}</Text>}
+          <Text dimColor size="caption" wrap="truncate-start">{p.path}</Text>
+        </Box>
+      )
+    }
+    const projectsBlock = (
+      <Box flexDirection="column">
+        <Box flexDirection="row" justifyContent="space-between">
+          <Text bold>Projects · {known.length}</Text>
+          <Box flexDirection="row" gap={1}>
+            <Button key="view-list" label={isGrid ? 'List' : '● List'} onPress={() => setLayout($, 'list')} />
+            <Button key="view-grid" label={isGrid ? '● Grid' : 'Grid'} onPress={() => setLayout($, 'grid')} />
+          </Box>
+        </Box>
+        {known.length === 0 && <Text dimColor size="caption" wrap="wrap">No project is set up yet. Ask Claude to "set up Conveyor here" in one.</Text>}
+        <Box flexDirection={isGrid ? 'row' : 'column'} flexWrap={isGrid ? 'wrap' : 'nowrap'} gap={isGrid ? 1 : 0}>
+          {known.map(projectItem)}
+        </Box>
+      </Box>
+    )
+
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="row" justifyContent="space-between">
@@ -825,6 +909,7 @@ export const register: Register = on => {
           </Box>
         </Box>
         {updateBlock}
+        {projectsBlock}
         {runs.length === 0 && <Text dimColor>No Conveyor runs yet. Start one with conveyor_start.</Text>}
         {slotsBlock}
         {[...waiting, ...active].map(card)}

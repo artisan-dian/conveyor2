@@ -438,3 +438,24 @@ test('Recent PRs: picking a project drops down every PR it has, one project at a
     await ui.unmount()
   } finally { removeRuns(); delete FILES[`${P}/run-q1/ticket.txt`] }
 })
+
+test('Projects lists every set-up project once, as a list or a grid', async ($, on) => {
+  fakeDisk(on)
+  const added = ['C:/Users/me/.conveyor2/projects.json', 'C:/code/shop/.conveyor/config.yml']
+  FILES[added[0]!] = JSON.stringify(['C:\\code\\shop', 'c:/code/shop', 'C:/code/not-set-up'])
+  FILES[added[1]!] = 'scm:\n  provider: github\n  base: main_v2   # start here\n'
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.command.run({ command: 'conveyor', args: '' } as any)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /Projects · 1/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /github · main_v2/ })).toBeTruthy()
+    await ui.press({ key: 'view-grid' })
+    expect(await ui.find({ type: 'Button', text: /● Grid/ } as any)).toBeTruthy()
+    await ui.press({ key: 'view-list' })
+    expect(await ui.find({ type: 'Button', text: /● List/ } as any)).toBeTruthy()
+    await ui.unmount()
+  } finally {
+    for (const f of added) delete FILES[f]
+  }
+})
