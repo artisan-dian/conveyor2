@@ -756,7 +756,7 @@ export const register: Register = on => {
       const age = ageText(r.finishedAt || r.startedAt, now)
       const isBad = r.state === 'interrupted' || /failed|help|rejected|blocked/.test(status)
       return (
-        <Box key={`recent-${r.id}`} flexDirection="column" paddingX={1} borderStyle="round" borderDimColor>
+        <Box key={`recent-${r.id}`} flexDirection="column" paddingX={1} borderStyle="round" borderColor="inactive">
           <Box flexDirection="row" justifyContent="space-between" gap={1}>
             <Text bold wrap="truncate-end">{r.key}{r.text ? ` · ${r.text.slice(0, 40)}` : ''}</Text>
             <Text size="caption" color={isBad ? 'error' : undefined}>{outcomeLabel(status)}</Text>
@@ -775,7 +775,7 @@ export const register: Register = on => {
       const isOpened = r.outcome === 'pr_opened'
       const what = r.title || r.text || r.summary
       return (
-        <Box key={`pr-${r.id}`} flexDirection="column" paddingX={1} borderStyle="round" borderDimColor>
+        <Box key={`pr-${r.id}`} flexDirection="column" paddingX={1} borderStyle="round" borderColor="inactive">
           <Box flexDirection="row" justifyContent="space-between" gap={1}>
             <Text bold wrap="truncate-end">{r.key}</Text>
             <Text size="caption" color={!isOpened ? 'error' : r.openItems ? 'warning' : 'success'}>
