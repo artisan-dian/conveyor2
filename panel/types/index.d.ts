@@ -64,15 +64,6 @@ export type UpdateView = {
 /** What a run's card has expanded: its log or its plan. */
 export type Expanded = Record<string, 'log' | 'plan'>
 
-/** The pane's Add project box. */
-export type AddView = {
-  isOpen: boolean
-  isBusy: boolean
-  /** what the last setup answered, one line each */
-  lines: string[]
-  isError: boolean
-}
-
 declare module 'claude-code' {
   interface PluginState {
     'conveyor-panel': {
@@ -87,7 +78,6 @@ declare module 'claude-code' {
       /** whether the runs that ended without a PR are shown */
       noPrOpen: Shaped<boolean>
       update: Shaped<UpdateView | null>
-      add: Shaped<AddView>
       /** the update action under way from this pane: check, install, or '' */
       updateBusy: Shaped<'' | 'check' | 'install'>
     }

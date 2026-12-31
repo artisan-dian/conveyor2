@@ -1,12 +1,11 @@
 import { atom, read, update } from 'claude-code'
 /* Read-only for runs: this pane displays them and never approves, stops or changes one.
  * Its actions are Conveyor's own update (the Update button), the Review switch, which
- * writes ~/.conveyor2/settings.json (every run re-reads it before each review round),
- * Add project, which writes a named folder's .conveyor/config.yml, and
+ * writes ~/.conveyor2/settings.json (every run re-reads it before each review round), and
  * Open PR / Open MR, which opens a finished run's pull request in the default browser. */
 import type { Register } from 'claude-code'
 
-import type { AddView, Expanded, RunView, SlotView, UpdateView } from '../types'
+import type { Expanded, RunView, SlotView, UpdateView } from '../types'
 
 const PANE = 'conveyor-runs'
 const TITLE = 'Conveyor'
@@ -27,7 +26,6 @@ const reviewAtom = atom({ plugin: 'conveyor-panel', key: 'review' } as const, tr
 const openProjectAtom = atom({ plugin: 'conveyor-panel', key: 'openProject' } as const, null as string | null, { shape: 'open-project-1' })
 const noPrOpenAtom = atom({ plugin: 'conveyor-panel', key: 'noPrOpen' } as const, false as boolean, { shape: 'no-pr-open-1' })
 const updateBusyAtom = atom({ plugin: 'conveyor-panel', key: 'updateBusy' } as const, '' as '' | 'check' | 'install', { shape: 'update-busy-1' })
-const addAtom = atom({ plugin: 'conveyor-panel', key: 'add' } as const, { isOpen: false, isBusy: false, lines: [], isError: false } as AddView, { shape: 'add-1' })
 
 /* The installer's lock, as in mcp/autoupdate.js. */
 export const UPDATE_LOCK_MS = 10 * 60000
@@ -67,10 +65,6 @@ export const reviewOn = (s: any): boolean => {
 /* The settings CLI beside the updater: <pkg>/mcp/autoupdate.js → <pkg>/engine/lib/settings.js. */
 export const settingsScript = (updaterScript: string): string =>
   fwd(updaterScript).replace(/\/mcp\/[^/]+$/, '/engine/lib/settings.js')
-
-/* The CLI beside the updater: <pkg>/mcp/autoupdate.js → <pkg>/mcp/cli.js. */
-export const cliScript = (updaterScript: string): string =>
-  fwd(updaterScript).replace(/\/[^/]+$/, '/cli.js')
 
 const short = (sha: string | null) => (sha ? sha.slice(0, 7) : 'unknown')
 
@@ -464,25 +458,6 @@ async function setReview($: any, on: boolean) {
   }
 }
 
-/* Set up a project by its folder, without opening a chat in it. */
-async function addProject($: any, folder: string) {
-  if (!folder.trim() || (await read($, addAtom)).isBusy) return
-  const done = (lines: string[], isError: boolean) => update($, addAtom, v => ({ ...v, isBusy: false, lines, isError }))
-  const u = await read($, updateAtom)
-  if (!u || !u.runner) return done(['Restart Claude once so the panel can set up projects, then try again.'], true)
-  await update($, addAtom, v => ({ ...v, isBusy: true, lines: [], isError: false }))
-  try {
-    const r = await $.process.run([u.runner.node, cliScript(u.runner.script), 'init', folder], { timeoutMs: 60000 })
-    const last = String(r.stdout || '').trim().split(/\r?\n/).pop() || ''
-    let out: any = null
-    try { out = JSON.parse(last) } catch { /* not the CLI's answer: shown below */ }
-    if (!out || !Array.isArray(out.lines)) throw new Error((r.stderr || last || `exit ${r.exitCode}`).trim().slice(0, 200))
-    await done(out.lines.map(String), !out.ok)
-  } catch (err: any) {
-    await done([`Not set up: ${String((err && err.message) || err).slice(0, 200)}`], true)
-  }
-}
-
 async function checkForUpdate($: any) {
   const r = await runUpdater($, 'check')
   if (r && r.status) $.ui.toast(r.status === 'available' ? `Conveyor update available: ${short(r.available_sha)}` : r.status === 'current' ? 'Conveyor is up to date.' : `Conveyor: ${r.status}`)
@@ -632,7 +607,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Input, Link } = $.ui.resolve(e)
+    const { Box, Text, Button, Link } = $.ui.resolve(e)
     const runs = await read($, runsAtom)
     const slots = await read($, slotsAtom)
     const expanded = await read($, expandedAtom)
@@ -838,22 +813,6 @@ export const register: Register = on => {
       </Box>
     )
 
-    const add = await read($, addAtom)
-    const addBlock = (
-      <Box flexDirection="column">
-        <Box flexDirection="row" justifyContent="space-between">
-          <Text dimColor size="caption">{add.isBusy ? 'Setting up…' : 'Projects'}</Text>
-          <Button key="add-project" label={add.isOpen ? 'Close' : 'Add project'} onPress={() => update($, addAtom, v => ({ ...v, isOpen: !v.isOpen, lines: [], isError: false }))} />
-        </Box>
-        {add.isOpen && (
-          <Input key="add-folder" label="Folder" placeholder="C:\\code\\my-app" submitLabel="set up" onSubmit={(value: string) => addProject($, value)} />
-        )}
-        {add.isOpen && add.lines.map((l, i) => (
-          <Text size="caption" color={add.isError ? 'error' : undefined} dimColor={!add.isError && i > 0} wrap="wrap">{l}</Text>
-        ))}
-      </Box>
-    )
-
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="row" justifyContent="space-between">
@@ -866,7 +825,6 @@ export const register: Register = on => {
           </Box>
         </Box>
         {updateBlock}
-        {addBlock}
         {runs.length === 0 && <Text dimColor>No Conveyor runs yet. Start one with conveyor_start.</Text>}
         {slotsBlock}
         {[...waiting, ...active].map(card)}

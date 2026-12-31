@@ -45,8 +45,7 @@ Then **restart the Claude app** (and any open Claude Code sessions).
 
 **Set up each project.** In the project, ask Claude to "set up Conveyor here" (`conveyor_init`).
 It writes `.conveyor/config.yml` from what it finds in the repo. Check the guesses, commit the
-file, then run `conveyor_doctor` until it says READY. You can also set up a project without opening it:
-press **Add project** in the Conveyor pane (`/conveyor`) and enter the folder's full path.
+file, then run `conveyor_doctor` until it says READY.
 
 **Update.** The Conveyor pane shows when a newer version is out (Conveyor checks GitHub when it
 starts, at most every 6 hours; the pane's **Refresh** button checks now). Press **Update** to install

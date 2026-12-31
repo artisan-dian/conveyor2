@@ -438,24 +438,3 @@ test('Recent PRs: picking a project drops down every PR it has, one project at a
     await ui.unmount()
   } finally { removeRuns(); delete FILES[`${P}/run-q1/ticket.txt`] }
 })
-
-test('Add project runs the setup CLI for the folder typed, and shows its answer', async ($, on) => {
-  fakeDisk(on)
-  const ran: string[][] = []
-  on('process.run', (_: any, e: any) => {
-    ran.push([...e.argv])
-    return { value: { exitCode: 0, stdout: '{"ok":true,"lines":["Set up C:/code/shop (node project)."]}\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
-  FILES['C:/Users/me/.conveyor2/update.json'] = JSON.stringify({ runner: { node: 'node', script: 'C:/pkg/mcp/autoupdate.js' } })
-  try {
-    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-    await $.command.run({ command: 'conveyor', args: '' } as any)
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    await ui.press({ key: 'add-project' })
-    await ui.input({ key: 'add-folder', text: 'C:\\code\\shop' })
-    expect(ran).toEqual([['node', 'C:/pkg/mcp/cli.js', 'init', 'C:\\code\\shop']])
-    expect(await ui.find({ text: 'Set up C:/code/shop (node project).' })).toBeDefined()
-  } finally {
-    delete FILES['C:/Users/me/.conveyor2/update.json']
-  }
-})

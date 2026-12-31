@@ -1,10 +1,5 @@
 # Changelog
 
-## Unreleased: add a project from the panel
-
-- **Add project** in the Conveyor pane takes a folder's full path and writes its `.conveyor/config.yml`, as
-  `conveyor_init` does, without opening a chat in that project. Also `conveyor2-mcp init <folder>`.
-
 ## Unreleased: setup works on Windows when paths have spaces and Desktop has moved its data
 
 - **Setup quotes what it passes to `claude`.** With npm's `claude.cmd`, `C:\Program Files\nodejs\node.exe` was split at
