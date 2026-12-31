@@ -201,21 +201,6 @@ test('the pane opens once the desktop app attaches, after a no-surface open at s
   expect(opens).toEqual([false, true])
 })
 
-test('a Refresh button re-reads runs and slots on demand and writes nothing', async ($, on) => {
-  const writes: string[] = []
-  fakeDisk(on, writes)
-  on('fs.write', (_: any, e: any) => { writes.push(e.path); return { value: undefined } })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'conveyor', args: '' } as any)
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Button', text: /^Refresh$/ } as any)).toBeTruthy()
-  await ui.press({ type: 'Button', key: 'refresh' } as any)
-  expect(await ui.find({ type: 'Text', text: /checked \d\d:\d\d:\d\d/ })).toBeTruthy()
-  expect(writes).toEqual([])
-  await ui.unmount()
-})
-
 const UPD = 'C:/Users/me/.conveyor2/update.json'
 const A = 'a'.repeat(40)
 const B = 'b'.repeat(40)
@@ -276,7 +261,7 @@ test('after an install the pane asks for a restart', async ($, on) => {
   } finally { delete FILES[UPD] }
 })
 
-test('up to date: a quiet line with a Check button', async ($, on) => {
+test('up to date: a quiet line with one Refresh button', async ($, on) => {
   FILES[UPD] = JSON.stringify({ installed_sha: A, available_sha: A, checked_at: Date.now(), runner: RUNNER })
   try {
     fakeDisk(on)
@@ -285,6 +270,7 @@ test('up to date: a quiet line with a Check button', async ($, on) => {
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
     expect(await ui.find({ type: 'Text', text: /Conveyor aaaaaaa · up to date/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'update-check' } as any)).toBeTruthy()
+    expect(await ui.find({ type: 'Button', key: 'refresh' } as any)).toBeFalsy()
     await ui.unmount()
   } finally { delete FILES[UPD] }
 })

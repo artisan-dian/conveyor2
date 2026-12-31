@@ -798,7 +798,7 @@ export const register: Register = on => {
               <Button key="update-install" label={busy === 'install' ? 'Starting…' : 'Update'} onPress={() => { if (!busy) return installUpdate($) }} />
             )}
             {(upd.status === 'current' || upd.status === 'available') && (
-              <Button key="update-check" label={busy === 'check' ? 'Checking…' : 'Check'} onPress={() => { if (!busy) return checkForUpdate($) }} />
+              <Button key="update-check" label={busy === 'check' ? 'Refreshing…' : 'Refresh'} onPress={() => { if (!busy) return checkForUpdate($) }} />
             )}
           </Box>
         </Box>
@@ -863,7 +863,6 @@ export const register: Register = on => {
           </Text>
           <Box flexDirection="row" gap={1}>
             <Button key="review-switch" label={reviewIsOn ? 'Review: on' : 'Review: off'} onPress={() => setReview($, !reviewIsOn)} />
-            <Button key="refresh" label="Refresh" onPress={() => refresh($)} />
           </Box>
         </Box>
         {updateBlock}

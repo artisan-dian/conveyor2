@@ -49,7 +49,7 @@ file, then run `conveyor_doctor` until it says READY. You can also set up a proj
 press **Add project** in the Conveyor pane (`/conveyor`) and enter the folder's full path.
 
 **Update.** The Conveyor pane shows when a newer version is out (Conveyor checks GitHub when it
-starts, at most every 6 hours; the pane's **Check** button checks now). Press **Update** to install
+starts, at most every 6 hours; the pane's **Refresh** button checks now). Press **Update** to install
 it, then restart the Claude app when the pane asks. The install also refreshes the pane itself. It
 waits while a run is going. By hand: run the same `npm install -g …` line again, then restart the
 Claude app. You don't need to run `setup` again. Runs already going finish on the old code.
