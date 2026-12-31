@@ -11,6 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+// Git Bash on Windows: a bare 'bash' outside Git Bash is System32's WSL launcher.
+const { bash: bashExe } = require('../../lib/common');
 
 const GUARD = path.join(__dirname, '..', '..', 'hooks', 'lib', 'guard.js');
 let pass = 0, fail = 0;
@@ -201,7 +203,7 @@ console.log('\nsquash: work merged into the base while the run worked is kept');
   const line = (skill.match(/^\s*(git -C "\$SLOT" reset --soft .*)$/m) || [])[1] || '';
   const cmd = line.replace(/<remote>/g, 'origin').replace(/<scm\.base>/g, 'main');
   expectAllow('the run skill\'s own squash command', 'bash', bash(cmd));
-  const r = spawnSync('bash', ['-c', cmd], { cwd: repo, env: { ...process.env, SLOT: repo.replace(/\\/g, '/') }, encoding: 'utf8' });
+  const r = spawnSync(bashExe(), ['-c', cmd], { cwd: repo, env: { ...process.env, SLOT: repo.replace(/\\/g, '/') }, encoding: 'utf8' });
   g('commit', '-qm', 'squash');
   ok(r.status === 0 && !lost() && g('rev-list', '--count', `${start}..HEAD`) === '1' && fs.readFileSync(path.join(repo, 'feature.txt'), 'utf8').trim() === 'two',
     'the skill\'s command squashes to one commit and keeps the merged change', r.stderr);
