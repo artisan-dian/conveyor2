@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: setup works on Windows when paths have spaces and Desktop has moved its data
+
+- **Setup quotes what it passes to `claude`.** With npm's `claude.cmd`, `C:\Program Files\nodejs\node.exe` was split at
+  the space, so Claude Code got `C:\Program` as the server's command. Folders with a space work too, in setup,
+  the panel install and the doctor's `claude --version` check.
+- **Setup finds the config Claude Desktop reads.** Newer Windows builds keep it in `%LOCALAPPDATA%\Claude-Data\<profile>`,
+  not `%APPDATA%\Claude`. With several data folders, setup takes the one Desktop used last and names the others.
+
 ## Unreleased: browse recent PRs by project in the panel
 
 - **Recent PRs lists projects**, the one with the latest PR first, each with its PR count and latest date. Pressing one

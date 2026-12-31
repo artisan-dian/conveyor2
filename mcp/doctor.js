@@ -12,7 +12,7 @@ const { which, git, sh, IS_WIN } = require('../engine/lib/common');
 const config = require('../engine/lib/config');
 const slots = require('../engine/lib/slots');
 const standards = require('../engine/lib/standards');
-const { claudeBin } = require('./runs');
+const { claudeBin, claudeCommand } = require('./runs');
 
 function doctor({ repo, runGuardrailSuite = true }) {
   const items = [];
@@ -29,7 +29,8 @@ function doctor({ repo, runGuardrailSuite = true }) {
   const claude = claudeBin();
   if (!claude) block('tools', 'the `claude` CLI was not found', 'install Claude Code, or set CONVEYOR2_CLAUDE to its full path');
   else {
-    const v = spawnSync(claude, ['--version'], { encoding: 'utf8', timeout: 30000, shell: IS_WIN && /\.(cmd|bat)$/i.test(claude) });
+    const c = claudeCommand(claude, ['--version']);
+    const v = spawnSync(c.cmd, c.args, { encoding: 'utf8', timeout: 30000, shell: c.shell });
     if (v.status === 0) ok('tools', `claude ${String(v.stdout).trim()} at ${claude}`);
     else warn('tools', `claude found at ${claude} but --version failed`, 'check it runs from a terminal');
   }

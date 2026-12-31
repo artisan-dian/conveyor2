@@ -13,14 +13,45 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { which, IS_WIN } = require('../engine/lib/common');
+const { which } = require('../engine/lib/common');
+const { claudeCommand } = require('./runs');
 
 const SERVER = path.resolve(__dirname, 'cli.js');
 const PKG_ROOT = path.resolve(__dirname, '..');
 const PANEL = 'conveyor-panel';
 
+/*
+ * Windows: which folder does Claude Desktop keep its data in? Packaged builds
+ * moved it from %APPDATA%\Claude to %LOCALAPPDATA%\Claude-Data\<profile>, and
+ * leave an empty .user-data-left.<profile> file in the old folder. Follow that
+ * marker. Without one (a packaged app's %APPDATA% can be private to it), take the
+ * folder Desktop used last; `others` lists the ones not taken, so setup can say so.
+ */
+function windowsDesktopDir({ appData, localAppData }) {
+  const classic = path.join(appData, 'Claude');
+  const root = path.join(localAppData, 'Claude-Data');
+  const names = d => { try { return fs.readdirSync(d); } catch { return []; } };
+  const isDir = d => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
+  // Files Desktop itself writes, never setup: 0 means it has not used this folder.
+  const lastUsed = d => Math.max(0, ...['Preferences', 'config.json'].map(f => { try { return fs.statSync(path.join(d, f)).mtimeMs; } catch { return 0; } }));
+  const profiles = names(root).map(n => path.join(root, n)).filter(isDir);
+  const left = names(classic).filter(n => n.startsWith('.user-data-left.')).map(n => path.join(root, n.slice('.user-data-left.'.length)));
+  const marked = profiles.filter(d => left.includes(d));
+  const found = marked.length ? marked : [...profiles, classic].filter(d => lastUsed(d) > 0);
+  if (!found.length) return { dir: classic, others: [] };
+  found.sort((a, b) => lastUsed(b) - lastUsed(a));
+  return { dir: found[0], others: found.slice(1) };
+}
+
+function desktopDir() {
+  return windowsDesktopDir({
+    appData: process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+    localAppData: process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
+  });
+}
+
 function desktopConfigPath() {
-  if (process.platform === 'win32') return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json');
+  if (process.platform === 'win32') return path.join(desktopDir().dir, 'claude_desktop_config.json');
   if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json');
   return path.join(os.homedir(), '.config', 'Claude', 'claude_desktop_config.json');
 }
@@ -35,6 +66,8 @@ function entry(defaultRepo) {
 function setupDesktop({ defaultRepo, dryRun }) {
   const p = desktopConfigPath();
   if (!fs.existsSync(path.dirname(p))) return `Claude Desktop: not installed (no ${path.dirname(p)}); skipped.`;
+  const others = process.platform === 'win32' ? desktopDir().others : [];
+  const note = others.length ? `\n  Note: Claude Desktop has more than one data folder; this is the one it used last. Not changed: ${others.join(', ')}` : '';
   let cfg = {};
   if (fs.existsSync(p)) {
     try { cfg = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return `Claude Desktop: ${p} is not valid JSON (${e.message}); not changed.`; }
@@ -42,11 +75,20 @@ function setupDesktop({ defaultRepo, dryRun }) {
   cfg.mcpServers = cfg.mcpServers || {};
   const existed = !!cfg.mcpServers.conveyor;
   cfg.mcpServers.conveyor = entry(defaultRepo);
-  if (dryRun) return `Claude Desktop: would write mcpServers.conveyor to ${p}:\n${JSON.stringify(cfg.mcpServers.conveyor, null, 2)}`;
+  if (dryRun) return `Claude Desktop: would write mcpServers.conveyor to ${p}:\n${JSON.stringify(cfg.mcpServers.conveyor, null, 2)}${note}`;
   if (fs.existsSync(p)) fs.copyFileSync(p, `${p}.bak-${Date.now()}`);
   fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
-  return `Claude Desktop: ${existed ? 'updated' : 'added'} "conveyor" in ${p} (backup saved next to it). Restart Claude Desktop.`;
+  return `Claude Desktop: ${existed ? 'updated' : 'added'} "conveyor" in ${p} (backup saved next to it). Restart Claude Desktop.${note}`;
 }
+
+/* claudeCommand quotes the path and every argument when claude is a .cmd shim:
+ * unquoted, cmd.exe splits C:\Program Files\nodejs\node.exe at the space. */
+function runClaude(claude, args) {
+  const c = claudeCommand(claude, args);
+  return spawnSync(c.cmd, c.args, { encoding: 'utf8', shell: c.shell });
+}
+
+const shown = args => args.map(a => /\s/.test(a) ? `"${a}"` : a).join(' ');
 
 function setupCode({ defaultRepo, dryRun }) {
   const claude = which('claude');
@@ -55,10 +97,9 @@ function setupCode({ defaultRepo, dryRun }) {
   const args = ['mcp', 'add', '-s', 'user'];
   if (defaultRepo) args.push('-e', `CONVEYOR_DEFAULT_REPO=${e.env.CONVEYOR_DEFAULT_REPO}`);
   args.push('conveyor', '--', e.command, ...e.args);
-  if (dryRun) return `Claude Code: would run: claude ${args.join(' ')}`;
-  const opts = { encoding: 'utf8', shell: IS_WIN && /\.(cmd|bat)$/i.test(claude) };
-  spawnSync(claude, ['mcp', 'remove', '-s', 'user', 'conveyor'], opts);
-  const r = spawnSync(claude, args, opts);
+  if (dryRun) return `Claude Code: would run: claude ${shown(args)}`;
+  runClaude(claude, ['mcp', 'remove', '-s', 'user', 'conveyor']);
+  const r = runClaude(claude, args);
   if (r.status !== 0) return `Claude Code: "claude mcp add" failed: ${(r.stderr || r.stdout || '').trim()}`;
   return 'Claude Code: added "conveyor" for your user (all projects). Restart any open Claude Code sessions.';
 }
@@ -68,12 +109,11 @@ function setupCode({ defaultRepo, dryRun }) {
 function setupPanel({ dryRun }) {
   const claude = which('claude');
   if (!claude) return 'Conveyor panel: `claude` not found; skipped.';
-  const opts = { encoding: 'utf8', shell: IS_WIN && /\.(cmd|bat)$/i.test(claude) };
   const install = ['plugin', 'install', PANEL, '--marketplace', PKG_ROOT, '-s', 'user'];
-  if (dryRun) return `Conveyor panel: would run: claude ${install.join(' ')}`;
+  if (dryRun) return `Conveyor panel: would run: claude ${shown(install)}`;
   // A reinstall picks up a newer panel after an update of this package.
-  spawnSync(claude, ['plugin', 'uninstall', PANEL, '-s', 'user'], opts);
-  const r = spawnSync(claude, install, opts);
+  runClaude(claude, ['plugin', 'uninstall', PANEL, '-s', 'user']);
+  const r = runClaude(claude, install);
   if (r.status !== 0) return `Conveyor panel: install failed: ${(r.stderr || r.stdout || '').trim()}`;
   return 'Conveyor panel: installed for your user. New sessions show a read-only Conveyor pane (or type /conveyor).';
 }
@@ -95,4 +135,4 @@ function setup(argv) {
   return out.join('\n');
 }
 
-module.exports = { setup, setupPanel, desktopConfigPath, entry };
+module.exports = { setup, setupPanel, desktopConfigPath, windowsDesktopDir, entry };
