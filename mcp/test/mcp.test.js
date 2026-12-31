@@ -11,7 +11,9 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'conveyor2-mcp-'));
+// .native: Windows may give the temp folder as an 8.3 short name (SHARIF~1), and git answers with the long
+// one; the two would hash to two different project folders under runs/.
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'conveyor2-mcp-')));
 const HOME = path.join(tmp, 'home');
 const CLI = path.join(__dirname, '..', 'cli.js');
 const FAKE = path.join(__dirname, 'fake-claude.js');
