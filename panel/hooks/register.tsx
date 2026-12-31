@@ -856,7 +856,7 @@ export const register: Register = on => {
       return [...mine, ...missing]
     }
     const slotBox = (p: ProjectView, s: SlotView, isFull = false) => (
-      <Box key={`box-${p.name}-${s.slot}`} flexDirection="column" paddingX={2} paddingY={1} borderStyle="round" borderDimColor width="32%">
+      <Box key={`box-${p.name}-${s.slot}`} flexDirection="column" paddingX={2} paddingY={1} borderStyle="round" borderColor="inactive" width="32%">
         <Text size="caption" bold>{s.slot.replace(/^slot[- ]/, 'Slot ')}</Text>
         <Text size="caption" color={SLOT_COLOR[s.status]} dimColor={s.status === 'unused'}>{SLOT_LABEL[s.status]}</Text>
         {s.task && <Text size="caption" wrap="truncate-end">{s.task}</Text>}
