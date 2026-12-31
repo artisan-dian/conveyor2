@@ -885,17 +885,33 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const projectItem = (p: ProjectView) => (
-      <Box key={`project-item-${p.name}`} flexDirection="column" gap={2} paddingX={2} paddingY={1} borderStyle="round" borderColor="inactive" width={isGrid ? '48%' : undefined}>
-        <Box flexDirection="row" justifyContent="space-between" gap={1}>
-          {heading(p)}
-          <Button key={`open-project-${p.name}`} label="Details ›" onPress={() => update($, detailAtom, () => p.name)} />
+    /* The whole card is one Button: a press anywhere on it opens the project. An older Claude Code
+     * refuses a Box inside a Button (as the element is built), so there the card keeps a Details button. */
+    const projectItem = (p: ProjectView) => {
+      const open = () => update($, detailAtom, () => p.name)
+      const body = (corner: any) => (
+        <Box flexDirection="column" gap={2} paddingX={2} paddingY={1} borderStyle="round" borderColor="inactive">
+          <Box flexDirection="row" justifyContent="space-between" gap={1}>
+            {heading(p)}
+            {corner}
+          </Box>
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {slotsOf(p).map(s => slotBox(p, s))}
+          </Box>
         </Box>
-        <Box flexDirection="row" flexWrap="wrap" gap={1}>
-          {slotsOf(p).map(s => slotBox(p, s))}
+      )
+      let inside
+      try {
+        inside = <Button key={`open-project-${p.name}`} label={p.name} plain onPress={open}>{body(<Text dimColor>›</Text>)}</Button>
+      } catch {
+        inside = body(<Button key={`open-project-${p.name}`} label="Details ›" onPress={open} />)
+      }
+      return (
+        <Box key={`project-item-${p.name}`} flexDirection="column" width={isGrid ? '48%' : undefined}>
+          {inside}
         </Box>
-      </Box>
-    )
+      )
+    }
     const projectsBlock = (
       <Box flexDirection="column" gap={2}>
         <Box flexDirection="row" justifyContent="space-between">

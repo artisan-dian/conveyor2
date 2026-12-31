@@ -2,7 +2,7 @@
 
 ## Unreleased: the panel is organised by project
 
-- **Each project card shows its slots**; **Details** opens that project's runs, slots and pull requests. The
+- **Each project card shows its slots**; pressing a card opens that project's runs, slots and pull requests. The
   run cards, Recent PRs and Ended without a PR moved there.
 
 ## Unreleased: the panel lists your projects
