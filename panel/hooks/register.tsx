@@ -960,19 +960,13 @@ export const register: Register = on => {
         </Box>
       )
     }
-    /* A free slot on a project's page takes a task: press it, type, Enter. */
+    /* A free slot on a project's page takes a task: Add task, type, Enter. */
     const adding = await read($, addTaskAtom)
+    /* The button sits inside the box: a desktop shrinks a box wrapped in a Button to its text. */
     const openSlot = (p: ProjectView, s: SlotView) => {
-      if (!p.path || (s.status !== 'free' && s.status !== 'unused')) return slotBox(p, s, true)
+      const isOpen = p.path && (s.status === 'free' || s.status === 'unused')
       const open = () => update($, addTaskAtom, () => ({ project: p.name, slot: s.slot, isBusy: false, message: '', isError: false }))
-      const key = `add-task-${s.slot}`
-      let inside
-      try {
-        inside = <Button key={key} label={`Add task to ${s.slot}`} plain onPress={open}>{slotBox(p, s, true, undefined, <Text size="caption" color="suggestion">+ Add task</Text>)}</Button>
-      } catch {
-        inside = slotBox(p, s, true, undefined, <Button key={key} label="+ Add task" onPress={open} />)
-      }
-      return <Box key={`open-${p.name}-${s.slot}`} flexDirection="column" width="32%">{inside}</Box>
+      return slotBox(p, s, true, '32%', isOpen ? <Button key={`add-task-${s.slot}`} label="+ Add task" onPress={open} /> : null)
     }
     const taskForm = (p: ProjectView) => adding && adding.project === p.name && (
       <Box flexDirection="column" gap={1} paddingX={2} paddingY={1} borderStyle="round" borderColor="inactive">
