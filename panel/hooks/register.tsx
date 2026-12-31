@@ -1,11 +1,12 @@
 import { atom, read, update } from 'claude-code'
-/* Read-only for runs: this pane displays them and never approves, stops or changes one.
- * Its actions are Conveyor's own update (the Update button), the Review switch, which
+/* This pane displays runs and never approves, stops or changes one. It can start one (a ticket typed
+ * into a free slot goes to conveyor_start) and set up a project (a folder typed into the + box goes to
+ * conveyor_init). Its other actions are Conveyor's own update (the Update button), the Review switch, which
  * writes ~/.conveyor2/settings.json (every run re-reads it before each review round), and
  * Open PR / Open MR, which opens a finished run's pull request in the default browser. */
 import type { Register } from 'claude-code'
 
-import type { Expanded, Layout, ProjectView, RunView, SlotView, UpdateView } from '../types'
+import type { AddProject, AddTask, Expanded, Layout, ProjectView, RunView, SlotView, UpdateView } from '../types'
 
 const PANE = 'conveyor-runs'
 const TITLE = 'Conveyor'
@@ -28,6 +29,8 @@ const noPrOpenAtom = atom({ plugin: 'conveyor-panel', key: 'noPrOpen' } as const
 const updateBusyAtom = atom({ plugin: 'conveyor-panel', key: 'updateBusy' } as const, '' as '' | 'check' | 'install', { shape: 'update-busy-1' })
 const projectsAtom = atom({ plugin: 'conveyor-panel', key: 'projects' } as const, [] as ProjectView[], { shape: 'projects-2' })
 const layoutAtom = atom({ plugin: 'conveyor-panel', key: 'layout' } as const, 'list' as Layout, { shape: 'layout-1' })
+const addTaskAtom = atom({ plugin: 'conveyor-panel', key: 'addTask' } as const, null as AddTask | null, { shape: 'add-task-1' })
+const addProjectAtom = atom({ plugin: 'conveyor-panel', key: 'addProject' } as const, null as AddProject | null, { shape: 'add-project-1' })
 
 /* The installer's lock, as in mcp/autoupdate.js. */
 export const UPDATE_LOCK_MS = 10 * 60000
@@ -461,6 +464,50 @@ async function setLayout($: any, layout: Layout) {
   await $.store.set('layout', layout).catch(() => {})
 }
 
+/* Start a run for what was typed into a free slot. Conveyor picks the slot itself. */
+async function startTask($: any, repo: string, typed: string) {
+  const task = typed.trim()
+  const now = await read($, addTaskAtom)
+  if (!task || !now || now.isBusy) return
+  await update($, addTaskAtom, () => ({ ...now, isBusy: true, message: '', isError: false }))
+  let message = ''
+  let isError = true
+  try {
+    const r = await $.mcp.call('conveyor', 'conveyor_start', { task, repo })
+    message = (r.content || []).map((part: any) => part.text || '').join('\n').trim()
+    isError = !!r.isError
+  } catch (err: any) {
+    message = String((err && err.message) || err)
+  }
+  await update($, addTaskAtom, v => v && { ...v, isBusy: false, message: message.slice(0, 600), isError })
+  if (!isError) await refresh($)
+}
+
+/* Set up a project by its folder, without opening a chat in it. */
+async function setUpProject($: any, typed: string) {
+  // "Copy as path" in Windows Explorer wraps the path in quotes.
+  const repo = typed.trim().replace(/^"(.*)"$/, '$1')
+  const now = await read($, addProjectAtom)
+  if (!repo || !now || now.isBusy) return
+  // A relative path would be read against whatever folder the server runs in.
+  if (!/^([A-Za-z]:[\\/]|\/|~)/.test(repo)) {
+    await update($, addProjectAtom, () => ({ isBusy: false, message: 'Type the full path of the project folder.', isError: true }))
+    return
+  }
+  await update($, addProjectAtom, () => ({ isBusy: true, message: '', isError: false }))
+  let message = ''
+  let isError = true
+  try {
+    const r = await $.mcp.call('conveyor', 'conveyor_init', { repo })
+    message = (r.content || []).map((part: any) => part.text || '').join('\n').trim()
+    isError = !!r.isError
+  } catch (err: any) {
+    message = String((err && err.message) || err)
+  }
+  await update($, addProjectAtom, v => v && { isBusy: false, message: message.slice(0, 1200), isError })
+  if (!isError) await refresh($)
+}
+
 async function scanUpdate($: any): Promise<UpdateView | null> {
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
   if (!home) return null
@@ -659,7 +706,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Link } = $.ui.resolve(e)
+    const { Box, Text, Button, Input, Link } = $.ui.resolve(e)
     const runs = await read($, runsAtom)
     const slots = await read($, slotsAtom)
     const expanded = await read($, expandedAtom)
@@ -855,8 +902,8 @@ export const register: Register = on => {
       }))
       return [...mine, ...missing]
     }
-    const slotBox = (p: ProjectView, s: SlotView, isFull = false) => (
-      <Box key={`box-${p.name}-${s.slot}`} flexDirection="column" paddingX={2} paddingY={1} borderStyle="round" borderColor="inactive" width="32%">
+    const slotBox = (p: ProjectView, s: SlotView, isFull = false, width: string | undefined = '32%', corner: any = null) => (
+      <Box key={`box-${p.name}-${s.slot}`} flexDirection="column" paddingX={2} paddingY={2} borderStyle="round" borderColor="inactive" width={width}>
         <Text size="caption" bold>{s.slot.replace(/^slot[- ]/, 'Slot ')}</Text>
         <Text size="caption" color={SLOT_COLOR[s.status]} dimColor={s.status === 'unused'}>{SLOT_LABEL[s.status]}</Text>
         {s.task && <Text size="caption" wrap="truncate-end">{s.task}</Text>}
@@ -867,6 +914,7 @@ export const register: Register = on => {
         {isFull && s.status !== 'unused' && s.note && (
           <Text dimColor={s.status !== 'stale'} color={s.status === 'stale' ? 'error' : undefined} size="caption" wrap="wrap">{s.note}</Text>
         )}
+        {corner}
       </Box>
     )
     const heading = (p: ProjectView) => {
@@ -890,7 +938,7 @@ export const register: Register = on => {
     const projectItem = (p: ProjectView) => {
       const open = () => update($, detailAtom, () => p.name)
       const body = (corner: any) => (
-        <Box flexDirection="column" gap={2} paddingX={2} paddingY={1} borderStyle="round" borderColor="inactive">
+        <Box flexDirection="column" gap={2} paddingX={2} paddingY={2} borderStyle="round" borderColor="inactive">
           <Box flexDirection="row" justifyContent="space-between" gap={1}>
             {heading(p)}
             {corner}
@@ -912,6 +960,59 @@ export const register: Register = on => {
         </Box>
       )
     }
+    /* A free slot on a project's page takes a task: press it, type, Enter. */
+    const adding = await read($, addTaskAtom)
+    const openSlot = (p: ProjectView, s: SlotView) => {
+      if (!p.path || (s.status !== 'free' && s.status !== 'unused')) return slotBox(p, s, true)
+      const open = () => update($, addTaskAtom, () => ({ project: p.name, slot: s.slot, isBusy: false, message: '', isError: false }))
+      const key = `add-task-${s.slot}`
+      let inside
+      try {
+        inside = <Button key={key} label={`Add task to ${s.slot}`} plain onPress={open}>{slotBox(p, s, true, undefined, <Text size="caption" color="suggestion">+ Add task</Text>)}</Button>
+      } catch {
+        inside = slotBox(p, s, true, undefined, <Button key={key} label="+ Add task" onPress={open} />)
+      }
+      return <Box key={`open-${p.name}-${s.slot}`} flexDirection="column" width="32%">{inside}</Box>
+    }
+    const taskForm = (p: ProjectView) => adding && adding.project === p.name && (
+      <Box flexDirection="column" gap={1} paddingX={2} paddingY={1} borderStyle="round" borderColor="inactive">
+        <Box flexDirection="row" justifyContent="space-between" gap={1}>
+          <Text bold>New task</Text>
+          <Button key="cancel-task" label="Close" onPress={() => update($, addTaskAtom, () => null)} />
+        </Box>
+        <Input key="task" label="Ticket" placeholder="KB-123" submitLabel="start" autoFocus onSubmit={(value: string) => startTask($, p.path, value)} />
+        {adding.isBusy && <Text dimColor size="caption">Starting…</Text>}
+        {adding.message && <Text size="caption" color={adding.isError ? 'error' : 'success'} wrap="wrap">{adding.message}</Text>}
+      </Box>
+    )
+
+    /* The + box after the last project: press it, type the folder, Enter. */
+    const newProject = await read($, addProjectAtom)
+    const plusBox = () => {
+      const open = () => update($, addProjectAtom, () => ({ isBusy: false, message: '', isError: false }))
+      const body = (inner: any) => (
+        <Box flexDirection="row" justifyContent="center" paddingX={2} paddingY={2} borderStyle="round" borderColor="inactive">
+          {inner}
+        </Box>
+      )
+      if (newProject) return (
+        <Box flexDirection="column" gap={1} paddingX={2} paddingY={1} borderStyle="round" borderColor="inactive">
+          <Box flexDirection="row" justifyContent="space-between" gap={1}>
+            <Text bold>Add project</Text>
+            <Button key="cancel-project" label="Close" onPress={() => update($, addProjectAtom, () => null)} />
+          </Box>
+          <Input key="folder" label="Folder" placeholder="C:\\code\\my-app" submitLabel="set up" autoFocus onSubmit={(value: string) => setUpProject($, value)} />
+          {newProject.isBusy && <Text dimColor size="caption">Setting up…</Text>}
+          {newProject.message && <Text size="caption" color={newProject.isError ? 'error' : undefined} wrap="wrap">{newProject.message}</Text>}
+        </Box>
+      )
+      try {
+        return <Button key="new-project" label="Add project" plain onPress={open}>{body(<Text>+ Add project</Text>)}</Button>
+      } catch {
+        return body(<Button key="new-project" label="+ Add project" onPress={open} />)
+      }
+    }
+
     const projectsBlock = (
       <Box flexDirection="column" gap={2}>
         <Box flexDirection="row" justifyContent="space-between">
@@ -924,6 +1025,9 @@ export const register: Register = on => {
         {cards.length === 0 && <Text dimColor size="caption" wrap="wrap">No project is set up yet. Ask Claude to "set up Conveyor here" in one.</Text>}
         <Box flexDirection={isGrid ? 'row' : 'column'} flexWrap={isGrid ? 'wrap' : 'nowrap'} gap={2}>
           {cards.map(projectItem)}
+          <Box key="project-plus" flexDirection="column" width={isGrid ? '48%' : undefined}>
+            {plusBox()}
+          </Box>
         </Box>
       </Box>
     )
@@ -941,15 +1045,16 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" gap={2}>
           <Box flexDirection="row">
-            <Button key="back" label="‹ Projects" onPress={() => update($, detailAtom, () => '')} />
+            <Button key="back" label="‹ Projects" onPress={async () => { await update($, addTaskAtom, () => null); await update($, detailAtom, () => '') }} />
           </Box>
           {heading(detail!)}
           {boxes.length > 0 && (
             <Box flexDirection="column" gap={1}>
               <Text bold>Slots · {free} of {boxes.length} free</Text>
               <Box flexDirection="row" flexWrap="wrap" gap={1}>
-                {boxes.map(s => slotBox(detail!, s, true))}
+                {boxes.map(s => openSlot(detail!, s))}
               </Box>
+              {taskForm(detail!)}
             </Box>
           )}
           {running.length > 0 && (

@@ -78,6 +78,24 @@ export type ProjectView = {
 /** How the pane lays out the projects. */
 export type Layout = 'list' | 'grid'
 
+/** The task being typed into a free slot; null when the box is closed. */
+export type AddTask = {
+  project: string
+  slot: string
+  isBusy: boolean
+  /** what conveyor_start answered */
+  message: string
+  isError: boolean
+}
+
+/** The + box once pressed; null while it is just a box. */
+export type AddProject = {
+  isBusy: boolean
+  /** what conveyor_init answered */
+  message: string
+  isError: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'conveyor-panel': {
@@ -94,6 +112,8 @@ declare module 'claude-code' {
       update: Shaped<UpdateView | null>
       projects: Shaped<ProjectView[]>
       layout: Shaped<Layout>
+      addTask: Shaped<AddTask | null>
+      addProject: Shaped<AddProject | null>
       /** the update action under way from this pane: check, install, or '' */
       updateBusy: Shaped<'' | 'check' | 'install'>
     }

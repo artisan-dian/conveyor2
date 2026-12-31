@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased: start a task from a free slot
+
+- **Press a free slot** on a project's page, type the ticket and press Enter: the pane calls `conveyor_start`.
+  A ticket key needs `tracker.provider: jira`; otherwise describe the task in words.
+- **+ Add project** after the last project takes a folder's full path and calls `conveyor_init` on it.
+
 ## Unreleased: the panel is organised by project
 
 - **Each project card shows its slots**; pressing a card opens that project's runs, slots and pull requests. The

@@ -48,7 +48,7 @@ const DIRS: Record<string, string[]> = { [ROOT]: ['shop-1'], [P]: ['run-a', 'run
 
 const norm = (p: string) => p.replace(/\\/g, '/')
 
-function fakeDisk(on: any, approved: string[] = [], uiOpen: (...a: any[]) => any = () => ({ value: { isPlaced: true } })) {
+function fakeDisk(on: any, approved: string[] = [], uiOpen: (...a: any[]) => any = () => ({ value: { isPlaced: true } }), mcp?: (...a: any[]) => any) {
   on('env.get', (_: any, e: any) => ({ value: e.name === 'USERPROFILE' ? 'C:/Users/me' : undefined }))
   on('fs.exists', (_: any, e: any) => ({ value: norm(e.path) in DIRS || norm(e.path) in FILES }))
   on('fs.list', (_: any, e: any) => ({
@@ -67,10 +67,10 @@ function fakeDisk(on: any, approved: string[] = [], uiOpen: (...a: any[]) => any
   on('command.register', () => ({ value: { command: 'conveyor' } }))
   on('ui.open', uiOpen)
   on('clock.every', () => ({ value: undefined }))
-  on('mcp.call', (_: any, e: any) => {
+  on('mcp.call', mcp || ((_: any, e: any) => {
     approved.push(e.args?.run_id ?? e.tool)
     return { value: { content: [{ type: 'text', text: 'Plan approved. KB-900 continues.' }], isError: false } }
-  })
+  }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
 }
 
@@ -468,4 +468,47 @@ test('Projects lists every set-up project once, as a list or a grid', async ($, 
   } finally {
     for (const f of added) delete FILES[f]
   }
+})
+
+test('pressing a free slot takes a ticket and starts it in that project', async ($, on) => {
+  const calls: any[] = []
+  fakeDisk(on, [], undefined, (_: any, e: any) => {
+    calls.push([e.server, e.tool, e.args])
+    return { value: { content: [{ type: 'text', text: 'Started KB-5 in the background.' }], isError: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'conveyor', args: '' } as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ type: 'Button', key: 'open-project-repo' } as any)
+  // a busy slot takes nothing
+  expect(await ui.find({ type: 'Button', key: 'add-task-slot-1' } as any)).toBeFalsy()
+  await ui.press({ type: 'Button', key: 'add-task-slot-5' } as any)
+  await ui.input({ key: 'task', text: ' KB-5 ' })
+  expect(calls).toEqual([['conveyor', 'conveyor_start', { task: 'KB-5', repo: 'C:/repo' }]])
+  expect(await ui.find({ type: 'Text', text: /Started KB-5/ })).toBeTruthy()
+  await ui.press({ type: 'Button', key: 'cancel-task' } as any)
+  expect(await ui.find({ type: 'Text', text: /^New task$/ })).toBeFalsy()
+  await ui.press({ type: 'Button', key: 'back' } as any)
+  await ui.unmount()
+})
+
+test('the + box sets up the folder typed, and refuses a relative path', async ($, on) => {
+  const calls: any[] = []
+  fakeDisk(on, [], undefined, (_: any, e: any) => {
+    calls.push([e.server, e.tool, e.args])
+    return { value: { content: [{ type: 'text', text: 'Wrote config for shop.' }], isError: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'conveyor', args: '' } as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ type: 'Button', key: 'new-project' } as any)
+  await ui.input({ key: 'folder', text: 'my-app' })
+  expect(calls).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /full path/ })).toBeTruthy()
+  await ui.input({ key: 'folder', text: '"C:\\code\\shop"' })
+  expect(calls).toEqual([['conveyor', 'conveyor_init', { repo: 'C:\\code\\shop' }]])
+  expect(await ui.find({ type: 'Text', text: /Wrote config for shop/ })).toBeTruthy()
+  await ui.press({ type: 'Button', key: 'cancel-project' } as any)
+  expect(await ui.find({ type: 'Input' } as any)).toBeFalsy()
+  await ui.unmount()
 })
