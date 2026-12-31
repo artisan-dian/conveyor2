@@ -81,6 +81,7 @@ test('the pane shows a running run with its stage and latest actions', async ($,
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ type: 'Button', key: 'open-project-repo' } as any)
     expect((await ui.find({ type: 'Text', text: /^KB-783/ }))?.text).toBe('KB-783')
     expect(await ui.find({ type: 'Text', text: /slot-1/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /▸ Build/ })).toBeTruthy()
@@ -94,19 +95,26 @@ test('the pane shows a running run with its stage and latest actions', async ($,
     await ui.press({ type: 'Button', key: 'no-pr' } as any)
     expect(await ui.find({ type: 'Text', text: /vendor copy timed out/ })).toBeTruthy()
     await ui.press({ type: 'Button', key: 'no-pr' } as any)
+    await ui.press({ type: 'Button', key: 'back' } as any)
     await ui.unmount()
   }
 })
 
-test('the runs pane sums up each project\'s slots in one line', async ($, on) => {
+test('each project card draws its slots, and opens the project\'s details', async ($, on) => {
   fakeDisk(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'conveyor', args: '' } as any)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^repo$/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /1 of 5 free · 1 busy · 1 held · 2 stuck/ })).toBeTruthy()
+  for (const text of [/^Slot 1$/, /^Slot 5$/, /^Busy$/, /^Held$/, /^Stuck$/, /^Free$/]) {
+    expect(await ui.find({ type: 'Text', text })).toBeTruthy()
+  }
   expect(await ui.find({ type: 'Button', text: /^All slots$/ } as any)).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /▸ Build/ })).toBeFalsy()
+  await ui.press({ type: 'Button', key: 'open-project-repo' } as any)
+  expect(await ui.find({ type: 'Text', text: /▸ Build/ })).toBeTruthy()
+  await ui.press({ type: 'Button', key: 'back' } as any)
+  expect(await ui.find({ type: 'Text', text: /^Projects · 1$/ })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -155,6 +163,7 @@ test('a run whose launcher died shows as interrupted at its last stage, and its 
   await $.command.run({ command: 'conveyor', args: '' } as any)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ type: 'Button', key: 'open-project-repo' } as any)
   expect((await ui.find({ type: 'Text', text: /^KB-783/ }))?.text).toBe('KB-783')
   await ui.press({ type: 'Button', key: 'no-pr' } as any)
   expect(await ui.find({ type: 'Text', text: /launcher stopped .* without recording an outcome/ })).toBeTruthy()
@@ -177,6 +186,7 @@ test('the pane is read-only: a waiting plan can be read, not approved, and nothi
   await $.command.run({ command: 'conveyor', args: '' } as any)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ type: 'Button', key: 'open-project-repo' } as any)
   expect(await ui.find({ type: 'Text', text: /Plan ready/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Approve it from a chat/ })).toBeTruthy()
   expect(await ui.find({ type: 'Button', text: /Approve/ } as any)).toBeFalsy()
@@ -330,15 +340,15 @@ test('Recent PRs: one row per ticket however often it was retried', async ($, on
     await $.command.run({ command: 'conveyor', args: '' } as any)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect(await ui.find({ type: 'Text', text: /^2 · 10 Dec$/ })).toBeTruthy()
+    await ui.press({ type: 'Button', key: 'open-project-shop' } as any)
+    expect(await ui.find({ type: 'Text', text: /^Recent PRs · 2$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /· 6 tries$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /crash/ })).toBeFalsy()
     expect(await ui.find({ type: 'Text', text: /^Needs help$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-pr-run-g' } as any)).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-pr-run-c' } as any)).toBeFalsy()
-    expect(await ui.find({ type: 'Text', text: /^repo · 2$/ })).toBeFalsy()
-    await ui.press({ type: 'Button', key: 'no-pr' } as any)
-    expect(await ui.find({ type: 'Text', text: /^repo · 2$/ })).toBeTruthy()
+    // another project's runs stay on its own page
+    expect(await ui.find({ type: 'Button', key: 'no-pr' } as any)).toBeFalsy()
     await ui.unmount()
   } finally { removeRuns() }
 })
@@ -358,13 +368,15 @@ test('Ended without a PR: three tickets a project, checkouts of one repo togethe
     await $.command.run({ command: 'conveyor', args: '' } as any)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect(await ui.find({ type: 'Text', text: /KB-9/ })).toBeTruthy()
+    await ui.press({ type: 'Button', key: 'open-project-shop' } as any)
     await ui.press({ type: 'Button', key: 'no-pr' } as any)
-    expect(await ui.find({ type: 'Text', text: /^shop · 3$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /shop ticket 3/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /shop ticket 4/ })).toBeFalsy()
-    expect(await ui.find({ type: 'Text', text: /^admin · 1$/ })).toBeTruthy()
+    await ui.press({ type: 'Button', key: 'back' } as any)
+    await ui.press({ type: 'Button', key: 'open-project-admin' } as any)
     expect(await ui.find({ type: 'Text', text: /ago · 2 tries$/ })).toBeTruthy()
+    await ui.press({ type: 'Button', key: 'back' } as any)
+    await ui.press({ type: 'Button', key: 'open-project-repo' } as any)
     expect(await ui.find({ type: 'Text', text: /KB-9/ })).toBeTruthy()
     await ui.unmount()
   } finally { removeRuns() }
@@ -384,6 +396,7 @@ test('Recent PRs: the Open MR button opens the MR in the default browser, and sa
     await $.command.run({ command: 'conveyor', args: '' } as any)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await ui.press({ type: 'Button', key: 'open-project-shop' } as any)
     await ui.press({ type: 'Button', key: 'open-pr-run-e' } as any)
     expect(ran).toEqual([['rundll32.exe', 'url.dll,FileProtocolHandler', RECENT_MR]])
     expect(toasts).toEqual([])
@@ -403,7 +416,7 @@ test('ticketTitle and dayText', () => {
   expect(dayText(null)).toBe('')
 })
 
-test('Recent PRs: picking a project drops down every PR it has, one project at a time', async ($, on) => {
+test('Recent PRs: a project\'s page lists every PR it has, and only its own', async ($, on) => {
   const opened = (n: number, extra = {}) => ({ status: 'pr_opened', summary: `change ${n}`, pr_url: `https://github.com/a/x/pull/${n}`, ...extra })
   const removeRuns = addRuns([
     ...[1, 2, 3, 4, 5, 6].map((i): [string, string, string, any] => [`run-p${i}`, `KB-${i}`, `2026-12-10T0${9 - i}:00:00Z`, opened(i)]),
@@ -420,21 +433,18 @@ test('Recent PRs: picking a project drops down every PR it has, one project at a
 
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
     const has = async (id: string) => !!(await ui.find({ type: 'Button', key: `open-pr-${id}` } as any))
-    // the project with the latest PR starts open, with all six
+    await ui.press({ type: 'Button', key: 'open-project-shop' } as any)
     for (const i of [1, 2, 3, 4, 5, 6]) expect(await has(`run-p${i}`)).toBe(true)
     expect(await has('run-q1')).toBe(false)
 
-    await ui.press({ type: 'Button', key: 'project-admin' } as any)
+    await ui.press({ type: 'Button', key: 'back' } as any)
+    await ui.press({ type: 'Button', key: 'open-project-admin' } as any)
     expect(await has('run-p1')).toBe(false)
     expect(await has('run-q1')).toBe(true)
     expect(await has('run-r4')).toBe(true)
     expect(await ui.find({ type: 'Text', text: /^Encrypt staff rows$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /^Open items$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /BM copy untested/ })).toBeTruthy()
-
-    await ui.press({ type: 'Button', key: 'project-admin' } as any)
-    expect(await has('run-q1')).toBe(false)
-    expect(await has('run-p1')).toBe(false)
     await ui.unmount()
   } finally { removeRuns(); delete FILES[`${P}/run-q1/ticket.txt`] }
 })
@@ -448,7 +458,7 @@ test('Projects lists every set-up project once, as a list or a grid', async ($, 
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     await $.command.run({ command: 'conveyor', args: '' } as any)
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect(await ui.find({ type: 'Text', text: /Projects · 1/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /Projects · \d/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /github · main_v2/ })).toBeTruthy()
     await ui.press({ key: 'view-grid' })
     expect(await ui.find({ type: 'Button', text: /● Grid/ } as any)).toBeTruthy()

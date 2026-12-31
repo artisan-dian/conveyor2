@@ -22,11 +22,11 @@ const expandedAtom = atom({ plugin: 'conveyor-panel', key: 'expanded' } as const
 const checkedAtom = atom({ plugin: 'conveyor-panel', key: 'checkedAt' } as const, 0, { shape: 'checked-1' })
 const updateAtom = atom({ plugin: 'conveyor-panel', key: 'update' } as const, null as UpdateView | null, { shape: 'update-1' })
 const reviewAtom = atom({ plugin: 'conveyor-panel', key: 'review' } as const, true as boolean, { shape: 'review-1' })
-/* The project whose PRs are dropped down: null until one is picked (the latest opens), '' when closed. */
-const openProjectAtom = atom({ plugin: 'conveyor-panel', key: 'openProject' } as const, null as string | null, { shape: 'open-project-1' })
+/* The project whose details the pane shows, by name; '' shows the list of projects. */
+const detailAtom = atom({ plugin: 'conveyor-panel', key: 'detail' } as const, '' as string, { shape: 'detail-1' })
 const noPrOpenAtom = atom({ plugin: 'conveyor-panel', key: 'noPrOpen' } as const, false as boolean, { shape: 'no-pr-open-1' })
 const updateBusyAtom = atom({ plugin: 'conveyor-panel', key: 'updateBusy' } as const, '' as '' | 'check' | 'install', { shape: 'update-busy-1' })
-const projectsAtom = atom({ plugin: 'conveyor-panel', key: 'projects' } as const, [] as ProjectView[], { shape: 'projects-1' })
+const projectsAtom = atom({ plugin: 'conveyor-panel', key: 'projects' } as const, [] as ProjectView[], { shape: 'projects-2' })
 const layoutAtom = atom({ plugin: 'conveyor-panel', key: 'layout' } as const, 'list' as Layout, { shape: 'layout-1' })
 
 /* The installer's lock, as in mcp/autoupdate.js. */
@@ -449,7 +449,8 @@ async function scanProjects($: any, runs: RunView[]): Promise<ProjectView[]> {
     const yml: string | null = await $.fs.read(`${path}/.conveyor/config.yml`).catch(() => null)
     if (yml === null) continue
     const scm = (key: string) => new RegExp(`^scm:[\\s\\S]*?^ +${key}: *"?([^"#\\r\\n]+?)"? *(?:#.*)?$`, 'm').exec(yml)?.[1] || null
-    out.push({ name: projectName(path), path, provider: scm('provider'), base: scm('base') })
+    const count = /^[ \t]+slots:[ \t]*\r?\n(?:[ \t]*#.*\r?\n)*[ \t]+count:[ \t]*(\d+)/m.exec(yml)
+    out.push({ name: projectName(path), path, provider: scm('provider'), base: scm('base'), slotCount: count ? Number(count[1]) : 3 })
   }
   return out.sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -793,13 +794,6 @@ export const register: Register = on => {
       )
     }
 
-    const byProject = (rows: RunView[]) => [...new Set(rows.map(r => projectName(r.repo)))]
-      .map(title => ({ title, rows: rows.filter(r => projectName(r.repo) === title) }))
-    // Newest PR first, so the project with the latest PR leads.
-    const prGroups = byProject(recent.filter(r => r.prUrl).sort((a, b) => String(b.prAt).localeCompare(String(a.prAt))))
-    const noPr = recent.filter(r => !r.prUrl)
-    const picked = await read($, openProjectAtom)
-    const openProject = picked === null ? prGroups[0]?.title : picked
     const noPrOpen = await read($, noPrOpenAtom)
 
     const reviewIsOn = await read($, reviewAtom)
@@ -842,62 +836,117 @@ export const register: Register = on => {
       </Box>
     )
 
-    const projects = [...new Set(slots.map(s => s.project))]
-    const slotsBlock = projects.length > 0 && (
-      <Box flexDirection="column">
-        <Box flexDirection="row" justifyContent="space-between">
-          <Text dimColor size="caption">Slots</Text>
-          <Button key="all-slots" label="All slots" onPress={() => openPane($, 'All slots', SLOTS_PANE, SLOTS_TITLE)} />
-        </Box>
-        {projects.map(p => {
-          const mine = slots.filter(s => s.project === p)
-          const count = (st: SlotView['status']) => mine.filter(s => s.status === st).length
-          const free = count('free') + count('unused')
-          const parts = [`${free} of ${mine.length} free`, count('busy') && `${count('busy')} busy`, count('held') && `${count('held')} held`, count('stale') && `${count('stale')} stuck`].filter(Boolean)
-          return (
-            <Box key={`slots-${p}`} flexDirection="row" justifyContent="space-between">
-              <Text size="caption" bold>{p}</Text>
-              <Text size="caption" color={count('stale') ? 'error' : undefined} dimColor={!count('stale')}>{parts.join(' · ')}</Text>
-            </Box>
-          )
-        })}
-      </Box>
-    )
-
     const known = await read($, projectsAtom)
     const layout = await read($, layoutAtom)
     const isGrid = layout === 'grid'
-    const projectItem = (p: ProjectView) => {
+    // A project with runs or slots but no config found (moved, deleted) keeps its card, so its PRs stay reachable.
+    const byName = new Map<string, ProjectView>()
+    for (const p of known) if (!byName.has(p.name)) byName.set(p.name, p)
+    for (const [name, path] of [...runs.map(r => [projectName(r.repo), r.repo] as const), ...slots.map(s => [s.project, ''] as const)]) {
+      if (!byName.has(name)) byName.set(name, { name, path, provider: null, base: null, slotCount: 0 })
+    }
+    const cards = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
+
+    /* The project's slots, with the configured ones it has not created yet. */
+    const slotsOf = (p: ProjectView): SlotView[] => {
       const mine = slots.filter(s => s.project === p.name)
+      const missing = Array.from({ length: Math.max(0, p.slotCount - mine.length) }, (_, i): SlotView => ({
+        project: p.name, slot: `slot ${mine.length + i + 1}`, status: 'unused', task: null, branch: null, claimedAt: null, stage: null, note: null, lastError: null,
+      }))
+      return [...mine, ...missing]
+    }
+    const slotBox = (p: ProjectView, s: SlotView) => (
+      <Box key={`box-${p.name}-${s.slot}`} flexDirection="column" paddingX={1} borderStyle="round" borderDimColor width="32%">
+        <Text size="caption" bold>{s.slot.replace(/^slot[- ]/, 'Slot ')}</Text>
+        <Text size="caption" color={SLOT_COLOR[s.status]} dimColor={s.status === 'unused'}>{SLOT_LABEL[s.status]}</Text>
+        {s.task && <Text size="caption" wrap="truncate-end">{s.task}</Text>}
+        {(s.stage || s.claimedAt) && (
+          <Text dimColor size="caption" wrap="truncate-end">{[s.stage, s.claimedAt ? ageText(s.claimedAt, now) : ''].filter(Boolean).join(' · ')}</Text>
+        )}
+      </Box>
+    )
+    const heading = (p: ProjectView) => {
       const running = active.filter(r => projectName(r.repo) === p.name).length
-      const facts = [p.provider, p.base, running && `${running} running`,
-        mine.length && `${mine.filter(s => s.status === 'free' || s.status === 'unused').length} of ${mine.length} slots free`]
+      const held = waiting.filter(r => projectName(r.repo) === p.name).length
+      const prs = recent.filter(r => r.prUrl && projectName(r.repo) === p.name).length
+      const facts = [p.provider, p.base, running && `${running} running`, held && `${held} waiting`, prs && `${prs} PR${prs === 1 ? '' : 's'}`]
         .filter(Boolean).join(' · ')
       return (
-        <Box key={`project-item-${p.path}`} flexDirection="column" paddingX={1} borderStyle="round" borderColor="inactive" width={isGrid ? '48%' : undefined}>
+        <Box flexDirection="column">
           <Box flexDirection="row" gap={1}>
             <Text bold>{p.name}</Text>
-            <Text dimColor size="caption" wrap="truncate-middle">({p.path})</Text>
+            {p.path && <Text dimColor size="caption" wrap="truncate-middle">({p.path})</Text>}
           </Box>
           {facts && <Text size="caption" wrap="truncate-end">{facts}</Text>}
         </Box>
       )
     }
-    const projectsBlock = (
-      <Box flexDirection="column" gap={1}>
-        <Box flexDirection="row" justifyContent="space-between">
-          <Text bold>Projects · {known.length}</Text>
-          <Box flexDirection="row" gap={1}>
-            <Button key="view-list" label={isGrid ? 'List' : '● List'} onPress={() => setLayout($, 'list')} />
-            <Button key="view-grid" label={isGrid ? '● Grid' : 'Grid'} onPress={() => setLayout($, 'grid')} />
-          </Box>
+    const projectItem = (p: ProjectView) => (
+      <Box key={`project-item-${p.name}`} flexDirection="column" gap={1} paddingX={1} borderStyle="round" borderColor="inactive" width={isGrid ? '48%' : undefined}>
+        <Box flexDirection="row" justifyContent="space-between" gap={1}>
+          {heading(p)}
+          <Button key={`open-project-${p.name}`} label="Details ›" onPress={() => update($, detailAtom, () => p.name)} />
         </Box>
-        {known.length === 0 && <Text dimColor size="caption" wrap="wrap">No project is set up yet. Ask Claude to "set up Conveyor here" in one.</Text>}
-        <Box flexDirection={isGrid ? 'row' : 'column'} flexWrap={isGrid ? 'wrap' : 'nowrap'} gap={1}>
-          {known.map(projectItem)}
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>
+          {slotsOf(p).map(s => slotBox(p, s))}
         </Box>
       </Box>
     )
+    const projectsBlock = (
+      <Box flexDirection="column" gap={1}>
+        <Box flexDirection="row" justifyContent="space-between">
+          <Text bold>Projects · {cards.length}</Text>
+          <Box flexDirection="row" gap={1}>
+            <Button key="view-list" label={isGrid ? 'List' : '● List'} onPress={() => setLayout($, 'list')} />
+            <Button key="view-grid" label={isGrid ? '● Grid' : 'Grid'} onPress={() => setLayout($, 'grid')} />
+            {slots.length > 0 && <Button key="all-slots" label="All slots" onPress={() => openPane($, 'All slots', SLOTS_PANE, SLOTS_TITLE)} />}
+          </Box>
+        </Box>
+        {cards.length === 0 && <Text dimColor size="caption" wrap="wrap">No project is set up yet. Ask Claude to "set up Conveyor here" in one.</Text>}
+        <Box flexDirection={isGrid ? 'row' : 'column'} flexWrap={isGrid ? 'wrap' : 'nowrap'} gap={1}>
+          {cards.map(projectItem)}
+        </Box>
+      </Box>
+    )
+
+    /* One project: its slots in full, its runs and its pull requests. */
+    const picked = await read($, detailAtom)
+    const detail = cards.find(p => p.name === picked)
+    const detailBlock = () => {
+      const of = (rows: RunView[]) => rows.filter(r => projectName(r.repo) === detail!.name)
+      const running = of([...waiting, ...active])
+      const prs = of(recent).filter(r => r.prUrl).sort((a, b) => String(b.prAt).localeCompare(String(a.prAt)))
+      const noPr = of(recent).filter(r => !r.prUrl)
+      const mine = slots.filter(s => s.project === detail!.name)
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Box flexDirection="row">
+            <Button key="back" label="‹ Projects" onPress={() => update($, detailAtom, () => '')} />
+          </Box>
+          {heading(detail!)}
+          {mine.length > 0
+            ? slotList({ Box, Text }, mine, now)
+            : <Text dimColor size="caption">No slot created yet. A project's slots appear after its first run.</Text>}
+          {running.map(card)}
+          {running.length + prs.length + noPr.length === 0 && <Text dimColor>No Conveyor runs yet. Start one with conveyor_start.</Text>}
+          {noPr.length > 0 && (
+            <Box flexDirection="column">
+              <Box flexDirection="row" justifyContent="space-between" gap={1}>
+                <Button key="no-pr" plain label={`${noPrOpen ? '▾' : '▸'} Ended without a PR`} onPress={() => update($, noPrOpenAtom, v => !v)} />
+                <Text dimColor size="caption">{noPr.length}</Text>
+              </Box>
+              {noPrOpen && noPr.map(recentRow)}
+            </Box>
+          )}
+          {prs.length > 0 && (
+            <Box flexDirection="column" gap={1}>
+              <Text bold>Recent PRs · {prs.length}</Text>
+              {prs.map(prRow)}
+            </Box>
+          )}
+        </Box>
+      )
+    }
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -911,42 +960,7 @@ export const register: Register = on => {
           </Box>
         </Box>
         {updateBlock}
-        {projectsBlock}
-        {runs.length === 0 && <Text dimColor>No Conveyor runs yet. Start one with conveyor_start.</Text>}
-        {slotsBlock}
-        {[...waiting, ...active].map(card)}
-        {noPr.length > 0 && (
-          <Box flexDirection="column">
-            <Box flexDirection="row" justifyContent="space-between" gap={1}>
-              <Button key="no-pr" plain label={`${noPrOpen ? '▾' : '▸'} Ended without a PR`} onPress={() => update($, noPrOpenAtom, v => !v)} />
-              <Text dimColor size="caption">{noPr.length}</Text>
-            </Box>
-            {noPrOpen && byProject(noPr).map(g => (
-              <Box key={`no-pr-${g.title}`} flexDirection="column">
-                <Text dimColor size="caption">{g.title} · {g.rows.length}</Text>
-                {g.rows.map(recentRow)}
-              </Box>
-            ))}
-          </Box>
-        )}
-        {prGroups.length > 0 && (
-          <Box flexDirection="column" gap={1}>
-            <Text bold>Recent PRs</Text>
-            {/* An open project lists every PR; the pane itself scrolls (a Box can only scroll on the terminal). */}
-            {prGroups.map(g => {
-              const isOpen = g.title === openProject
-              return (
-                <Box key={`prs-${g.title}`} flexDirection="column">
-                  <Box flexDirection="row" justifyContent="space-between" gap={1}>
-                    <Button key={`project-${g.title}`} plain label={`${isOpen ? '▾' : '▸'} ${g.title}`} onPress={() => update($, openProjectAtom, () => (isOpen ? '' : g.title))} />
-                    <Text dimColor size="caption">{[String(g.rows.length), dayText(g.rows[0]!.prAt)].filter(Boolean).join(' · ')}</Text>
-                  </Box>
-                  {isOpen && g.rows.map(prRow)}
-                </Box>
-              )
-            })}
-          </Box>
-        )}
+        {detail ? detailBlock() : projectsBlock}
       </Box>
     )
   })

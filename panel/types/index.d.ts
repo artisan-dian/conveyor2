@@ -71,6 +71,8 @@ export type ProjectView = {
   /** scm.provider and scm.base of its .conveyor/config.yml */
   provider: string | null
   base: string | null
+  /** workspace.slots.count of its config */
+  slotCount: number
 }
 
 /** How the pane lays out the projects. */
@@ -85,8 +87,8 @@ declare module 'claude-code' {
       checkedAt: Shaped<number>
       /** whether review is on for every project */
       review: Shaped<boolean>
-      /** the project whose PRs are dropped down: null until one is picked, '' when closed */
-      openProject: Shaped<string | null>
+      /** the project whose details are shown, by name; '' for the list */
+      detail: Shaped<string>
       /** whether the runs that ended without a PR are shown */
       noPrOpen: Shaped<boolean>
       update: Shaped<UpdateView | null>
