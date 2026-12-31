@@ -874,10 +874,12 @@ export const register: Register = on => {
         mine.length && `${mine.filter(s => s.status === 'free' || s.status === 'unused').length} of ${mine.length} slots free`]
         .filter(Boolean).join(' · ')
       return (
-        <Box key={`project-item-${p.path}`} flexDirection="column" paddingX={1} borderStyle="round" borderDimColor width={isGrid ? '48%' : undefined}>
-          <Text bold wrap="truncate-end">{p.name}</Text>
+        <Box key={`project-item-${p.path}`} flexDirection="column" paddingX={1} borderStyle="round" borderColor="inactive" width={isGrid ? '48%' : undefined}>
+          <Box flexDirection="row" gap={1}>
+            <Text bold>{p.name}</Text>
+            <Text dimColor size="caption" wrap="truncate-middle">({p.path})</Text>
+          </Box>
           {facts && <Text size="caption" wrap="truncate-end">{facts}</Text>}
-          <Text dimColor size="caption" wrap="truncate-start">{p.path}</Text>
         </Box>
       )
     }
