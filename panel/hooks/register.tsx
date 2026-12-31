@@ -884,7 +884,7 @@ export const register: Register = on => {
       )
     }
     const projectsBlock = (
-      <Box flexDirection="column">
+      <Box flexDirection="column" gap={1}>
         <Box flexDirection="row" justifyContent="space-between">
           <Text bold>Projects · {known.length}</Text>
           <Box flexDirection="row" gap={1}>
@@ -893,7 +893,7 @@ export const register: Register = on => {
           </Box>
         </Box>
         {known.length === 0 && <Text dimColor size="caption" wrap="wrap">No project is set up yet. Ask Claude to "set up Conveyor here" in one.</Text>}
-        <Box flexDirection={isGrid ? 'row' : 'column'} flexWrap={isGrid ? 'wrap' : 'nowrap'} gap={isGrid ? 1 : 0}>
+        <Box flexDirection={isGrid ? 'row' : 'column'} flexWrap={isGrid ? 'wrap' : 'nowrap'} gap={1}>
           {known.map(projectItem)}
         </Box>
       </Box>
